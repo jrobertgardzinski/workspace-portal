@@ -3,17 +3,17 @@ package com.jrobertgardzinski.portal.closure2.world;
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.security.domain.entity.User;
-import com.jrobertgardzinski.security.domain.port.ContentPurge;
 import com.jrobertgardzinski.security.domain.repository.UserRepository;
 import com.jrobertgardzinski.security.domain.vo.AccountClosure;
-import com.jrobertgardzinski.security.system.account.DeleteAccount;
+import com.jrobertgardzinski.security.usecase.account.ContentPurge;
+import com.jrobertgardzinski.security.usecase.account.DeleteAccount;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * This suite's own {@link ContentPurge}: what {@link
- * com.jrobertgardzinski.security.system.account.StartAccountDeletion} hands the closure to.
+ * com.jrobertgardzinski.security.usecase.account.StartAccountDeletion} hands the closure to.
  *
  * <p>It does two things and nothing more. It reads the leaver's id off the user row ONCE, here,
  * and keeps it — the three content parts speak ids, identity speaks addresses, and the row is the

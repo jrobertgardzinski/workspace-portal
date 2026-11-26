@@ -36,7 +36,7 @@ is standing in for.
   the two are visibly different moments. Not fakes of the ports: this is the suite's own wiring.
 
 Everything else is the real thing. The use cases are `memes-system`, `comments-system`,
-`collections-system` and `security-system`'s own; the stores are the fakes published beside their
+`collections-system` and `security-usecase`'s own; the stores are the fakes published beside their
 ports as test-jars; `DeleteAccount` is handed all nine repositories it names, because none of those
 tables has a foreign key and whatever is not named outlives the account.
 

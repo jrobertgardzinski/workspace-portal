@@ -6,7 +6,7 @@ import com.jrobertgardzinski.password.domain.HashedPassword;
 import com.jrobertgardzinski.security.domain.entity.EnrolledFactor;
 import com.jrobertgardzinski.security.domain.entity.SessionTokens;
 import com.jrobertgardzinski.security.domain.entity.User;
-import com.jrobertgardzinski.security.domain.port.AccessTokenMint;
+import com.jrobertgardzinski.security.domain.AccessTokenMintPort;
 import com.jrobertgardzinski.security.domain.repository.FakeEnrolledFactorRepository;
 import com.jrobertgardzinski.security.domain.repository.FakeMailedLinkRepository;
 import com.jrobertgardzinski.security.domain.repository.FakeSessionRepository;
@@ -16,11 +16,16 @@ import com.jrobertgardzinski.security.domain.vo.AccountClosure;
 import com.jrobertgardzinski.security.domain.vo.FactorType;
 import com.jrobertgardzinski.security.domain.vo.RefreshTokenValidityInHours;
 import com.jrobertgardzinski.security.domain.vo.SessionTokensConfig;
-import com.jrobertgardzinski.security.system.account.DeleteAccount;
-import com.jrobertgardzinski.security.system.account.StartAccountDeletion;
+import com.jrobertgardzinski.security.domain.vo.StepUpAction;
+import com.jrobertgardzinski.security.usecase.account.DeleteAccount;
+import com.jrobertgardzinski.security.usecase.account.StartAccountDeletion;
+import com.jrobertgardzinski.security.usecase.mfa.SessionElevation;
+import com.jrobertgardzinski.security.usecase.roles.BootstrapAdmins;
+import com.jrobertgardzinski.security.usecase.roles.RequireRole;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The account: the four repositories {@link DeleteAccount} names, each one security-domain's own
@@ -35,6 +40,18 @@ import java.util.List;
  * hash left under a freed address is the kind of leftover nobody sees.
  */
 public final class IdentityPart {
+
+    /** Elevates nothing and admits nothing: the suite never passes the step-up gate. */
+    private static final SessionElevation NO_ELEVATIONS = new SessionElevation() {
+        @Override
+        public void elevate(String accessToken, StepUpAction action) {
+        }
+
+        @Override
+        public boolean consume(String accessToken, StepUpAction action) {
+            return false;
+        }
+    };
 
     private static final SessionTokensConfig SESSION_CONFIG = new SessionTokensConfig(
             new RefreshTokenValidityInHours(24), new AccessTokenValidityInHours(1));
@@ -58,7 +75,14 @@ public final class IdentityPart {
         this.mailedLinks = new FakeMailedLinkRepository(clock);
         this.deleteAccount = new DeleteAccount(accounts, sessions, factors, mailedLinks);
         this.closures = new Closures(accounts, deleteAccount);
-        this.startClosure = new StartAccountDeletion(accounts, sessions, closures);
+        // the closure this suite starts is already decided (execute(AccountClosure)), so the gates in
+        // front of the door, a role and a fresh proof, are never asked; they admit nobody
+        this.startClosure = new StartAccountDeletion(
+                accounts,
+                sessions,
+                closures,
+                new RequireRole(new BootstrapAdmins(Set.of()), email -> Set.of()),
+                NO_ELEVATIONS);
     }
 
     /**
@@ -67,7 +91,7 @@ public final class IdentityPart {
      */
     UserId registered(Email email) {
         User user = users.save(new User(email, new HashedPassword("argon2:" + email.value())));
-        sessions.store(SessionTokens.createFor(email, SESSION_CONFIG, clock, AccessTokenMint.RANDOM));
+        sessions.store(SessionTokens.createFor(email, SESSION_CONFIG, clock, AccessTokenMintPort.RANDOM));
         factors.enrol(new EnrolledFactor(email, FactorType.TOTP, "authenticator app", 0, "a-secret"));
         factors.replaceRecoveryCodes(email, List.of("hash-of-code-1", "hash-of-code-2"));
         return user.id();
