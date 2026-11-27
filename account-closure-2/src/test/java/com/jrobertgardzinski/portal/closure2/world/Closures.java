@@ -13,7 +13,7 @@ import java.util.Map;
 
 /**
  * This suite's own {@link ContentPurge}: what {@link
- * com.jrobertgardzinski.security.usecase.account.StartAccountDeletion} hands the closure to.
+ * com.jrobertgardzinski.security.usecase.account.CloseAccount} hands the closure to.
  *
  * <p>It does two things and nothing more. It reads the leaver's id off the user row ONCE, here,
  * and keeps it — the three content parts speak ids, identity speaks addresses, and the row is the
