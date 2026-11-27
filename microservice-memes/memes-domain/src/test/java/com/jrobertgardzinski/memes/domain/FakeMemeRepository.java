@@ -1,8 +1,9 @@
 package com.jrobertgardzinski.memes.domain;
 
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -17,22 +18,36 @@ import java.util.Optional;
  * {@link FakeMemeErasure#isMarked} still remembers it. {@link #deleteById} is status-blind, as the
  * adapter's delete is.
  *
+ * <p>It rolls back with the database it is given: built on one, it keeps its memes in an
+ * {@link InMemoryTable} there, beside the marks. Built over a caller's map, only the marks do.
+ *
  * <p>Beside the port and published by this module's test-jar, so a consumer that needs the
  * repository axis — the service's own tests, the portal's specs, a suite driving nothing but
  * {@code *-domain} and {@code *-system} — has no reason to write a fourth copy of it.
  */
 public class FakeMemeRepository extends FakeMemeErasure implements MemeRepository {
 
-    /** The rows, shared with the erasure axis above: one meme, one entry, two ways of asking. */
+    /**
+     * The rows, shared with the erasure axis above: one meme, one entry, two ways of asking. A map
+     * over this fake's own table, unless a caller handed its own map in.
+     */
     protected final Map<String, Meme> memes;
 
+    public FakeMemeRepository(FakeTransactions database) {
+        this(database, new TableBackedMap<>(new InMemoryTable<>(database)));
+    }
+
     public FakeMemeRepository() {
-        this(new HashMap<>());
+        this(new FakeTransactions());
+    }
+
+    protected FakeMemeRepository(FakeTransactions database, Map<String, Meme> memes) {
+        super(database, memes);
+        this.memes = memes;
     }
 
     protected FakeMemeRepository(Map<String, Meme> memes) {
-        super(memes);
-        this.memes = memes;
+        this(new FakeTransactions(), memes);
     }
 
     /**
@@ -70,7 +85,7 @@ public class FakeMemeRepository extends FakeMemeErasure implements MemeRepositor
     public void deleteById(String memeId) {
         memes.remove(memeId);
         // the status is a column of the row in the schema, so it goes with it; here the marks live
-        // in a map of their own and have to be told
+        // in a table of their own and have to be told
         forgetMark(memeId);
     }
 

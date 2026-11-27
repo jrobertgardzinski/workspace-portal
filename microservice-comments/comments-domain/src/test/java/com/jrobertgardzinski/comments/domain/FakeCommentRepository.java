@@ -1,8 +1,9 @@
 package com.jrobertgardzinski.comments.domain;
 
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,21 +17,35 @@ import java.util.Optional;
  * {@link #deleteByMeme} is status-blind, exactly like the adapter's cascade delete — a marked
  * comment goes with the rest of its thread.
  *
+ * <p>It rolls back with the database it is given: built on one, it keeps its comments in an
+ * {@link InMemoryTable} there, beside the marks. Built over a caller's list, only the marks do.
+ *
  * <p>Beside the port and published by this module's test-jar, for the reason
  * {@link FakeMemeRepository} gives on the other side of the portal.
  */
 public class FakeCommentRepository extends FakeCommentErasure implements CommentRepository {
 
-    /** The rows, shared with the erasure axis above. A list, because the schema has no natural order. */
+    /**
+     * The rows, shared with the erasure axis above. A list, because the schema has no natural order
+     * — over this fake's own table, unless a caller handed its own list in.
+     */
     protected final List<Comment> rows;
 
+    public FakeCommentRepository(FakeTransactions database) {
+        this(database, new TableBackedList<>(new InMemoryTable<>(database)));
+    }
+
     public FakeCommentRepository() {
-        this(new ArrayList<>());
+        this(new FakeTransactions());
+    }
+
+    protected FakeCommentRepository(FakeTransactions database, List<Comment> rows) {
+        super(database, rows);
+        this.rows = rows;
     }
 
     protected FakeCommentRepository(List<Comment> rows) {
-        super(rows);
-        this.rows = rows;
+        this(new FakeTransactions(), rows);
     }
 
     /** One comment of this person's under a named meme. */
@@ -73,7 +88,7 @@ public class FakeCommentRepository extends FakeCommentErasure implements Comment
     public void delete(String commentId) {
         rows.removeIf(row -> row.id().equals(commentId));
         // the status is a column of the row in the schema, so it goes with it; here the marks live
-        // in a map of their own and have to be told
+        // in a table of their own and have to be told
         forgetMark(commentId);
     }
 

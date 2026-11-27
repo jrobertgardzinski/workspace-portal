@@ -1,5 +1,7 @@
 package com.jrobertgardzinski.memes.domain;
 
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 import com.jrobertgardzinski.voting.VoteDirection;
 
 import java.time.Instant;
@@ -11,6 +13,11 @@ import java.util.Optional;
 /**
  * An in-memory {@link VoteRepository}: ballots in a map, keyed by meme and then by voter, so a
  * test can give a meme a score instead of asserting against a store that has none.
+ *
+ * <p>It rolls back with the database it is given: built on one, it keeps the ballots in an
+ * {@link InMemoryTable} there. Built over a caller's map, the ballots are the caller's and nothing
+ * here takes them back. Either way a meme's ballots are replaced whole, never changed in place, so
+ * the table's copy of its rows is a real snapshot.
  *
  * <p>Public, and this module's own test-jar publishes it, for the reason {@link FakeMemeErasure}
  * is: a consumer that needs a score — the account-closure specs one repository up, where
@@ -32,19 +39,29 @@ public class FakeVoteRepository implements VoteRepository {
         this.votes = votes;
     }
 
+    /** Over ballots nobody else looks at, in a table on {@code database}. */
+    public FakeVoteRepository(FakeTransactions database) {
+        this(new TableBackedMap<>(new InMemoryTable<>(database)));
+    }
+
     /** Over ballots nobody else looks at. */
     public FakeVoteRepository() {
-        this(new HashMap<>());
+        this(new FakeTransactions());
     }
 
     @Override
     public void cast(String memeId, String voter, VoteDirection direction) {
-        votes.computeIfAbsent(memeId, id -> new HashMap<>()).put(voter, direction);
+        Map<String, VoteDirection> ballots = new HashMap<>(votes.getOrDefault(memeId, Map.of()));
+        ballots.put(voter, direction);
+        votes.put(memeId, Map.copyOf(ballots));
     }
 
     @Override
     public void retract(String memeId, String voter) {
-        votes.getOrDefault(memeId, Map.of()).remove(voter);
+        Map<String, VoteDirection> ballots = votes.get(memeId);
+        if (ballots != null) {
+            votes.put(memeId, without(voter, ballots));
+        }
     }
 
     @Override
@@ -79,6 +96,18 @@ public class FakeVoteRepository implements VoteRepository {
 
     @Override
     public void purgeVoter(String voter) {
-        votes.values().forEach(ballots -> ballots.remove(voter));
+        for (String memeId : List.copyOf(votes.keySet())) {
+            Map<String, VoteDirection> ballots = votes.get(memeId);
+            if (ballots.containsKey(voter)) {
+                votes.put(memeId, without(voter, ballots));
+            }
+        }
+    }
+
+    /** A meme's ballots less one voter's — a new value, because a stored one is never changed. */
+    private static Map<String, VoteDirection> without(String voter, Map<String, VoteDirection> ballots) {
+        Map<String, VoteDirection> left = new HashMap<>(ballots);
+        left.remove(voter);
+        return Map.copyOf(left);
     }
 }

@@ -1,11 +1,16 @@
 package com.jrobertgardzinski.memes.domain;
 
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 import com.jrobertgardzinski.purge.PurgeRule;
 
 import java.util.Optional;
 
 /**
- * An in-memory {@link PurgePolicyOverride}: the admin's dial, held in a field.
+ * An in-memory {@link PurgePolicyOverride}: the admin's dial, held in a one-row table under the key
+ * the JDBC adapter's {@code settings} row has.
+ *
+ * <p>It rolls back with the database it is given: the dial is an {@link InMemoryTable} on it.
  *
  * <p>Public, and this module's own test-jar publishes it, because the dial is one THIRD of a rule
  * that is resolved in three places — the leaver's stated choice, then this, then the deployment
@@ -15,20 +20,30 @@ import java.util.Optional;
  */
 public class FakePurgePolicyOverride implements PurgePolicyOverride {
 
-    private Optional<PurgeRule> inForce = Optional.empty();
+    private static final String KEY = "purge.memes";
+
+    private final InMemoryTable<String, PurgeRule> inForce;
+
+    public FakePurgePolicyOverride(FakeTransactions database) {
+        this.inForce = new InMemoryTable<>(database);
+    }
+
+    public FakePurgePolicyOverride() {
+        this(new FakeTransactions());
+    }
 
     @Override
     public Optional<PurgeRule> current() {
-        return inForce;
+        return inForce.find(KEY);
     }
 
     @Override
     public void set(PurgeRule rule, String updatedBy) {
-        inForce = Optional.of(rule);
+        inForce.put(KEY, rule);
     }
 
     @Override
     public void clear(String clearedBy) {
-        inForce = Optional.empty();
+        inForce.remove(KEY);
     }
 }

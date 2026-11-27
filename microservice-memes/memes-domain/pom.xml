@@ -37,6 +37,21 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- the fakes keep their rows in the kit's tables, which roll back with the database -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+            <exclusions>
+                <!-- only the table and its engine are used; the kit's test starter serves its
+                     contract tests, which nothing here extends -->
+                <exclusion>
+                    <groupId>com.jrobertgardzinski</groupId>
+                    <artifactId>unit-test-starter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 
     <build>

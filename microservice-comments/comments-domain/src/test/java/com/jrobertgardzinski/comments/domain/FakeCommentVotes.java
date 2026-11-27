@@ -1,8 +1,11 @@
 package com.jrobertgardzinski.comments.domain;
 
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 import com.jrobertgardzinski.voting.VoteDirection;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,6 +23,11 @@ import java.util.Optional;
  * <p>The tests that need a store which MISBEHAVES — one that throws, one that loses a comment
  * mid-vote — deliberately do not use this class: a stand-in that can be told to fail is a stand-in
  * nobody can read.
+ *
+ * <p>It rolls back with the database it is given: built on one, it keeps the ballots in an
+ * {@link InMemoryTable} there. Built over a caller's map, the ballots are the caller's and nothing
+ * here takes them back. Either way a comment's ballots are replaced whole, never changed in place,
+ * so the table's copy of its rows is a real snapshot.
  */
 public class FakeCommentVotes implements CommentVotes {
 
@@ -30,19 +38,29 @@ public class FakeCommentVotes implements CommentVotes {
         this.votes = votes;
     }
 
+    /** Over ballots nobody else looks at, in a table on {@code database}. */
+    public FakeCommentVotes(FakeTransactions database) {
+        this(new TableBackedMap<>(new InMemoryTable<>(database)));
+    }
+
     /** Over ballots nobody else looks at. */
     public FakeCommentVotes() {
-        this(new HashMap<>());
+        this(new FakeTransactions());
     }
 
     @Override
     public void cast(String commentId, String voter, VoteDirection direction) {
-        votes.computeIfAbsent(commentId, id -> new HashMap<>()).put(voter, direction);
+        Map<String, VoteDirection> ballots = new HashMap<>(votes.getOrDefault(commentId, Map.of()));
+        ballots.put(voter, direction);
+        votes.put(commentId, Map.copyOf(ballots));
     }
 
     @Override
     public void retract(String commentId, String voter) {
-        votes.getOrDefault(commentId, Map.of()).remove(voter);
+        Map<String, VoteDirection> ballots = votes.get(commentId);
+        if (ballots != null) {
+            votes.put(commentId, without(voter, ballots));
+        }
     }
 
     @Override
@@ -63,6 +81,18 @@ public class FakeCommentVotes implements CommentVotes {
 
     @Override
     public void purgeVoter(String voter) {
-        votes.values().forEach(ballots -> ballots.remove(voter));
+        for (String commentId : List.copyOf(votes.keySet())) {
+            Map<String, VoteDirection> ballots = votes.get(commentId);
+            if (ballots.containsKey(voter)) {
+                votes.put(commentId, without(voter, ballots));
+            }
+        }
+    }
+
+    /** A comment's ballots less one voter's — a new value, because a stored one is never changed. */
+    private static Map<String, VoteDirection> without(String voter, Map<String, VoteDirection> ballots) {
+        Map<String, VoteDirection> left = new HashMap<>(ballots);
+        left.remove(voter);
+        return Map.copyOf(left);
     }
 }

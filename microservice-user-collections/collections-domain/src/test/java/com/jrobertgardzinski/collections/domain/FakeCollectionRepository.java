@@ -1,13 +1,14 @@
 package com.jrobertgardzinski.collections.domain;
 
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,53 +16,67 @@ import java.util.Set;
 /**
  * An in-memory {@link CollectionRepository} for the tests that want no JDBC at all — this module's
  * own unit tests, {@code collections-infrastructure}'s HTTP scenarios and (via this module's
- * test-jar) portal-specs. The running service never uses it. A {@link LinkedHashSet} per
- * (user, collection) gives set semantics (idempotent save) while remembering insertion order for a
- * newest-first listing. Coarse {@code synchronized} methods are the whole concurrency story.
+ * test-jar) portal-specs. The running service never uses it. One row per (user, collection, ref) —
+ * the natural key the schema makes UNIQUE — gives set semantics (idempotent save), and the table
+ * remembers the order rows were saved in for a newest-first listing. Coarse {@code synchronized}
+ * methods are the whole concurrency story.
  *
- * <p>It implements {@link ItemErasure} as well, and the marks live in their OWN map rather than on
+ * <p>It implements {@link ItemErasure} as well, and the marks live in their OWN table rather than on
  * the refs — for the same reason the schema keeps the status on the row and the view does the
  * hiding: {@link #list} must not see a marked ref, and everything not in {@code marks} is ACTIVE.
  * {@link ItemErasureContractTest} holds this class and the JDBC adapter to the same promises.
+ *
+ * <p>It rolls back with the database it is given: the rows and the marks are two
+ * {@link InMemoryTable}s on it.
  */
 public class FakeCollectionRepository implements CollectionRepository, ItemReferences, ItemErasure {
-
-    private record Key(UserId user, String collection) {
-    }
 
     /** The natural key of a row — the same three fields the schema makes UNIQUE. */
     private record Row(UserId user, String collection, ItemRef ref) {
     }
 
-    private final Map<Key, LinkedHashSet<ItemRef>> data = new HashMap<>();
-    private final Map<Row, Instant> marks = new HashMap<>();
+    /** The saved refs, each row its own key, in the order they were saved. */
+    private final InMemoryTable<Row, Row> rows;
+    private final InMemoryTable<Row, Instant> marks;
+
+    public FakeCollectionRepository(FakeTransactions database) {
+        this.rows = new InMemoryTable<>(database);
+        this.marks = new InMemoryTable<>(database);
+    }
+
+    public FakeCollectionRepository() {
+        this(new FakeTransactions());
+    }
 
     @Override
     public synchronized boolean add(UserId user, String collection, ItemRef item) {
-        return data.computeIfAbsent(new Key(user, collection), k -> new LinkedHashSet<>()).add(item);
+        Row row = new Row(user, collection, item);
+        if (rows.find(row).isPresent()) {
+            return false;
+        }
+        rows.put(row, row);
+        return true;
     }
 
     @Override
     public synchronized boolean remove(UserId user, String collection, ItemRef item) {
+        Row row = new Row(user, collection, item);
         // a reserved row is not the owner's to remove, exactly as in the JDBC twin: it is invisible
         // in every listing, and destroying it would leave a compensation with nothing to restore
-        if (marks.containsKey(new Row(user, collection, item))) {
+        if (marks.find(row).isPresent() || rows.find(row).isEmpty()) {
             return false;
         }
-        LinkedHashSet<ItemRef> set = data.get(new Key(user, collection));
-        return set != null && set.remove(item);
+        rows.remove(row);
+        return true;
     }
 
     @Override
     public synchronized List<ItemRef> list(UserId user, String collection) {
-        LinkedHashSet<ItemRef> set = data.get(new Key(user, collection));
-        if (set == null) {
-            return List.of();
-        }
         List<ItemRef> newestFirst = new ArrayList<>();
-        for (ItemRef ref : set) {
-            if (!marks.containsKey(new Row(user, collection, ref))) {
-                newestFirst.add(ref);
+        for (Row row : rows.all()) {
+            if (row.user().equals(user) && row.collection().equals(collection)
+                    && marks.find(row).isEmpty()) {
+                newestFirst.add(row.ref());
             }
         }
         Collections.reverse(newestFirst);
@@ -80,15 +95,9 @@ public class FakeCollectionRepository implements CollectionRepository, ItemRefer
 
     private List<SavedItem> itemsOf(UserId user, boolean marked) {
         List<SavedItem> found = new ArrayList<>();
-        for (Map.Entry<Key, LinkedHashSet<ItemRef>> entry : data.entrySet()) {
-            if (!entry.getKey().user().equals(user)) {
-                continue;
-            }
-            for (ItemRef ref : entry.getValue()) {
-                Row row = new Row(user, entry.getKey().collection(), ref);
-                if (marks.containsKey(row) == marked) {
-                    found.add(itemOf(row));
-                }
+        for (Row row : rows.all()) {
+            if (row.user().equals(user) && marks.find(row).isPresent() == marked) {
+                found.add(itemOf(row));
             }
         }
         return found;
@@ -108,11 +117,12 @@ public class FakeCollectionRepository implements CollectionRepository, ItemRefer
     public synchronized int eraseMarked(UserId user) {
         int removed = 0;
         for (SavedItem reserved : pendingOf(user)) {
-            LinkedHashSet<ItemRef> set = data.get(new Key(user, reserved.collection()));
-            if (set != null && set.remove(reserved.ref())) {
+            Row row = new Row(user, reserved.collection(), reserved.ref());
+            if (rows.find(row).isPresent()) {
+                rows.remove(row);
                 removed++;
             }
-            marks.remove(new Row(user, reserved.collection(), reserved.ref()));
+            marks.remove(row);
         }
         return removed;
     }
@@ -120,7 +130,7 @@ public class FakeCollectionRepository implements CollectionRepository, ItemRefer
     @Override
     public synchronized List<SavedItem> pendingSince(Instant cutoff) {
         List<SavedItem> stuck = new ArrayList<>();
-        for (Map.Entry<Row, Instant> mark : marks.entrySet()) {
+        for (Map.Entry<Row, Instant> mark : marks.snapshot().entrySet()) {
             if (mark.getValue().isBefore(cutoff)) {
                 stuck.add(itemOf(mark.getKey()));
             }
@@ -131,14 +141,14 @@ public class FakeCollectionRepository implements CollectionRepository, ItemRefer
     /** The reservations, for a test that fingerprints the whole world (the idempotence law). */
     public synchronized Map<String, Instant> marks() {
         Map<String, Instant> flat = new HashMap<>();
-        marks.forEach((row, at) -> flat.put(
+        marks.snapshot().forEach((row, at) -> flat.put(
                 row.user() + "/" + row.collection() + "/" + row.ref().itemType()
                         + ":" + row.ref().itemId(), at));
         return Map.copyOf(flat);
     }
 
     private SavedItem itemOf(Row row) {
-        Instant marked = marks.get(row);
+        Instant marked = marks.find(row).orElse(null);
         return new SavedItem(row.user(), row.collection(), row.ref(),
                 marked == null ? ItemStatus.ACTIVE : ItemStatus.PENDING_ERASURE, marked);
     }
@@ -151,12 +161,11 @@ public class FakeCollectionRepository implements CollectionRepository, ItemRefer
             doomed.add(new ItemRef(itemType, itemId));
         }
         int removed = 0;
-        for (Map.Entry<Key, LinkedHashSet<ItemRef>> entry : data.entrySet()) {
-            for (ItemRef ref : doomed) {
-                if (entry.getValue().remove(ref)) {
-                    removed++;
-                    marks.remove(new Row(entry.getKey().user(), entry.getKey().collection(), ref));
-                }
+        for (Row row : rows.all()) {
+            if (doomed.contains(row.ref())) {
+                rows.remove(row);
+                marks.remove(row);
+                removed++;
             }
         }
         return removed;

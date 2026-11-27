@@ -57,6 +57,21 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- what those fakes keep their rows in: a test-jar does not bring its test scope along -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+            <exclusions>
+                <!-- only the table and its engine are used; the kit's test starter serves its
+                     contract tests, which nothing here extends -->
+                <exclusion>
+                    <groupId>com.jrobertgardzinski</groupId>
+                    <artifactId>unit-test-starter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <!-- IdempotentCommandsTest drives the taking-down use cases too -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>comments-system</artifactId>
