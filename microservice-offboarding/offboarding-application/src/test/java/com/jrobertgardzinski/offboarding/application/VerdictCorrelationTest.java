@@ -54,7 +54,7 @@ class VerdictCorrelationTest {
 
     VerdictCorrelationTest() {
         Set<String> participants = Set.copyOf(TOPICS.values());
-        router = new EventsRouter(new BeginOffboarding(store, participants),
+        router = Routers.over(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, TIMEOUT),
                 mapper, movingClock());
@@ -114,7 +114,7 @@ class VerdictCorrelationTest {
     @Test
     void the_instantly_clean_verdict_echoes_the_handle_and_is_announced_once() throws Exception {
         // a portal with no content participants: the saga completes on the spot
-        EventsRouter bare = new EventsRouter(new BeginOffboarding(store, Set.of()),
+        EventsRouter bare = Routers.over(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
                 new SweepOverdue(store, TIMEOUT), mapper, movingClock());
         UUID securitySaga = UUID.randomUUID();

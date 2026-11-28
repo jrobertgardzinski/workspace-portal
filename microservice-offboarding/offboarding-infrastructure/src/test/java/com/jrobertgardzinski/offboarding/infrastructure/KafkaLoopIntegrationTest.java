@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
+import com.jrobertgardzinski.offboarding.application.Routers;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
@@ -481,7 +482,7 @@ class KafkaLoopIntegrationTest {
         // clocks bounded well inside the observed tolerance
         Duration deliveryTimeout = Duration.ofSeconds(2);
         String facts = "security-events-" + run;
-        EventsRouter router = new EventsRouter(new BeginOffboarding(store, Set.of()),
+        EventsRouter router = Routers.over(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
                 new SweepOverdue(store, Duration.ofMinutes(5)), MAPPER, Clock.systemUTC());
         KafkaLoop loop = new KafkaLoop(router, store, new SagaTopics(facts, Map.of()),
@@ -518,7 +519,7 @@ class KafkaLoopIntegrationTest {
         // stamped a COMPLETED pass every second — /health answered 200 straight through an
         // outage it promises to report (the same lie collections' quiet topic used to tell).
         // The sweeper sleeps an hour, so the verdict below is the consumer's alone
-        EventsRouter router = new EventsRouter(new BeginOffboarding(store, Set.of()),
+        EventsRouter router = Routers.over(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
                 new SweepOverdue(store, Duration.ofMinutes(5)), MAPPER, Clock.systemUTC());
         KafkaLoop loop = new KafkaLoop(router, store, new SagaTopics(facts, Map.of()),
@@ -589,7 +590,7 @@ class KafkaLoopIntegrationTest {
                                 Map<String, String> participantByTopic, Duration sweepEvery,
                                 SweepOverdue sweep) {
         Set<String> participants = Set.copyOf(participantByTopic.values());
-        EventsRouter router = new EventsRouter(new BeginOffboarding(sagaStore, participants),
+        EventsRouter router = Routers.over(new BeginOffboarding(sagaStore, participants),
                 new RecordConfirmation(sagaStore, participants),
                 sweep, MAPPER, Clock.systemUTC(), observations);
         KafkaLoop loop = new KafkaLoop(router, sagaStore,

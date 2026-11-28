@@ -13,12 +13,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
-import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
+import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
-import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
+import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -135,36 +136,43 @@ public class EventsRouter {
 
     private static final Logger LOG = LoggerFactory.getLogger(EventsRouter.class);
 
-    private final BeginOffboarding begin;
-    private final RecordConfirmation confirm;
-    private final SweepOverdue sweep;
+    private final OpenOffboarding open;
+    private final RecordPurgeConfirmation record;
+    private final SweepOverdueSagas sweep;
+    private final OrchestrationRunner runner;
     private final ObjectMapper mapper;
     private final Clock clock;
     /** Where this router STATES what it noticed; the adapter decides these are counters. */
     private final Observations<Observation> observations;
 
-    public EventsRouter(BeginOffboarding begin, RecordConfirmation confirm, SweepOverdue sweep,
-                        ObjectMapper mapper, Clock clock) {
-        this(begin, confirm, sweep, mapper, clock, Observations.<Observation>silent());
+    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record, SweepOverdueSagas sweep,
+                        OrchestrationRunner runner, ObjectMapper mapper, Clock clock) {
+        this(open, record, sweep, runner, mapper, clock, Observations.<Observation>silent());
     }
 
     /**
      * The same router with somebody listening. Kept as a second constructor rather than a required
      * argument because the facts are the caller's to collect: every test here drives the router
      * unwatched, which is the boundary this design promises and the cheapest possible proof of it.
+     *
+     * <p>Each door hands its one scenario to {@code runner}, which opens the transaction the
+     * scenario runs in; what the scenario answers becomes the messages to send. The scenarios read
+     * the message through suppliers, so reading it is part of the case and not a step before it.
      */
-    public EventsRouter(BeginOffboarding begin, RecordConfirmation confirm, SweepOverdue sweep,
-                        ObjectMapper mapper, Clock clock, Observations<Observation> observations) {
+    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record, SweepOverdueSagas sweep,
+                        OrchestrationRunner runner, ObjectMapper mapper, Clock clock,
+                        Observations<Observation> observations) {
         this.observations = observations;
-        this.begin = begin;
-        this.confirm = confirm;
+        this.open = open;
+        this.record = record;
         this.sweep = sweep;
+        this.runner = runner;
         this.mapper = mapper;
         this.clock = clock;
     }
 
     /**
-     * Route one message to its use case; returns what to say in response, and to whom.
+     * Route one message to its scenario; returns what to say in response, and to whom.
      *
      * <p>{@link Source} rather than a topic name, because which arrival is whose is the
      * deployment's shape and not the saga's: between services an adapter reads it off a topic, in
@@ -213,7 +221,9 @@ public class EventsRouter {
      * outcome never got its announced mark have it re-published.
      */
     public List<Outgoing> sweepOverdue() {
-        SweepOverdue.Swept swept = sweep.execute(Instant.now(clock));
+        SweepOverdueSagas.Result.Swept swept = switch (runner.run(sweep, new SweepOverdueSagas.Input())) {
+            case SweepOverdueSagas.Result.Swept found -> found;
+        };
         List<Outgoing> out = new ArrayList<>();
         for (Retry retry : swept.retries()) {
             LOG.info("purge unconfirmed in time for {}; re-commanding (saga {})",
@@ -278,116 +288,105 @@ public class EventsRouter {
      * deletion goes ahead without it.
      */
     private List<Outgoing> onDeletionRequested(Envelope fact) {
-        Envelope.Result<String> readEmail = fact.requiredText("email");
-        Envelope.Result<UUID> readFactId = fact.requiredUuid("id");
-        Envelope.Result<Optional<UUID>> readSecuritySagaId = fact.optionalUuid("sagaId");
-        Envelope.Result<Optional<JsonNode>> readPolicy = fact.objectWithin("policy", MAX_POLICY_BYTES);
-        Envelope.Result<Optional<UUID>> readUserId = fact.optionalUuid(ClosureMessages.Field.USER_ID);
-        List<String> refusals = Stream.of(readEmail, readFactId, readSecuritySagaId)
-                .flatMap(result -> result.errors().stream()).toList();
-        if (!refusals.isEmpty()) {
-            LOG.warn("dropping a deletion fact this service cannot place ({}): {}",
-                    refusals, fact.summary());
-            return List.of();
+        OpenOffboarding.Result opened = runner.run(open, new OpenOffboarding.Input(
+                () -> valueOf(fact.requiredUuid("id")),
+                () -> valueOf(fact.requiredText("email")),
+                () -> valueOf(fact.optionalUuid("sagaId")),
+                () -> policyOf(fact),
+                () -> userIdOf(fact),
+                () -> ClosureInitiator.of(fact.node().path(ClosureMessages.Field.INITIATED_BY).asText()).wire()));
+        return switch (opened) {
+            case OpenOffboarding.Result.Unplaceable unplaceable -> {
+                LOG.warn("dropping a deletion fact this service cannot place ({}): {}",
+                        unplaceable.refusals(), fact.summary());
+                yield List.of();
+            }
+            case OpenOffboarding.Result.NoUserId noUserId -> {
+                LOG.warn("dropping a deletion fact without a user id ({}): {}", noUserId.refusal(), fact.summary());
+                yield List.of();
+            }
+            case OpenOffboarding.Result.NothingToAnnounce quiet -> {
+                LOG.info("deletion fact for {}: nothing to purge here, and this saga is not this"
+                        + " call's to complete; no announcement (saga {})", Masked.address(quiet.email()),
+                        quiet.sagaId());
+                yield List.of();
+            }
+            case OpenOffboarding.Result.PurgedAtOnce clean -> {
+                LOG.info("no content participants configured; portal instantly clean for {}",
+                        Masked.address(clean.email()));
+                yield List.of(outcome(ClosureMessages.PORTAL_CONTENT_PURGED, clean.email(), clean.sagaId(),
+                        clean.securitySagaId().orElse(null), null));
+            }
+            case OpenOffboarding.Result.PurgeCommanded purge -> {
+                LOG.info("commanding the content purge for {} (saga {}, requested by {})",
+                        Masked.address(purge.email()), purge.sagaId(), purge.initiatedBy());
+                yield List.of(purgeCommand(purge.sagaId(), purge.userId(),
+                        storedPolicy(purge.sagaId(), purge.policy().orElse(null)), purge.initiatedBy()));
+            }
+        };
+    }
+
+    private List<Outgoing> onConfirmation(Envelope confirmation, String participant) {
+        RecordPurgeConfirmation.Result recorded = runner.run(record, new RecordPurgeConfirmation.Input(
+                () -> valueOf(confirmation.requiredUuid(ClosureMessages.Field.USER_ID)),
+                () -> valueOf(confirmation.optionalUuid("sagaId")),
+                () -> participant));
+        return switch (recorded) {
+            case RecordPurgeConfirmation.Result.Unplaceable unplaceable -> {
+                LOG.warn("dropping a {} confirmation this service cannot place ({}): {}",
+                        participant, unplaceable.refusals(), confirmation.summary());
+                yield List.of();
+            }
+            case RecordPurgeConfirmation.Result.Stray stray -> {
+                LOG.info("dropping stray {} purge confirmation for user {}: no saga is waiting for it",
+                        participant, stray.userId());
+                yield List.of();
+            }
+            case RecordPurgeConfirmation.Result.StillWaiting waiting -> {
+                LOG.info("recorded {} purge confirmation for user {}; saga not complete yet",
+                        participant, waiting.userId());
+                yield List.of();
+            }
+            case RecordPurgeConfirmation.Result.Completed completed -> {
+                LOG.info("all participants confirmed the mark for user {}; closing the saga (the erasure is"
+                        + " commanded now) and announcing the portal purged", completed.userId());
+                Recorded landed = completed.recorded();
+                String email = landed.email();   // the verdict still names the account to identity
+                yield List.of(
+                        participantCommand(ERASE_COMMAND, landed.sagaId(), landed.userId(),
+                                landed.policy(), landed.initiatedBy()),
+                        outcome(ClosureMessages.PORTAL_CONTENT_PURGED, email, landed.sagaId(),
+                                landed.securitySagaId(), null));
+            }
+        };
+    }
+
+    /** A field as a scenario takes it: its value, or every reason it could not be read. */
+    private static <T> T valueOf(Envelope.Result<T> read) {
+        if (!read.errors().isEmpty()) {
+            throw new IllegalArgumentException(String.join(", ", read.errors()));
         }
-        if (!readPolicy.warnings().isEmpty()) {
+        return read.value();
+    }
+
+    /** The participants know a person by this; a fact without it cannot be acted on. */
+    private static UUID userIdOf(Envelope fact) {
+        Envelope.Result<Optional<UUID>> read = fact.optionalUuid(ClosureMessages.Field.USER_ID);
+        if (!read.errors().isEmpty() || read.value().isEmpty()) {
+            throw new IllegalArgumentException(read.errors().toString());
+        }
+        return read.value().get();
+    }
+
+    /** The leaver's choices as they are stored, or none when they are over the cap. */
+    private Optional<String> policyOf(Envelope fact) {
+        Envelope.Result<Optional<JsonNode>> read = fact.objectWithin("policy", MAX_POLICY_BYTES);
+        if (!read.warnings().isEmpty()) {
             LOG.warn("the policy on this deletion fact is over the {}-byte cap; starting the saga"
                             + " without it — the purge will use the participants' defaults ({})",
                     MAX_POLICY_BYTES, fact.summary());
         }
-        String email = readEmail.value();
-        UUID factId = readFactId.value();
-        UUID securitySagaId = readSecuritySagaId.value().orElse(null);
-        // the leaver's identity is what every command and confirmation is keyed by: a fact
-        // without one names nobody the content services could act for
-        // absent and mangled end the same way here: nobody to act for
-        UUID userId = readUserId.errors().isEmpty() ? readUserId.value().orElse(null) : null;
-        if (userId == null) {
-            LOG.warn("dropping a deletion fact without a user id ({}): {}", readUserId.errors(), fact.summary());
-            return List.of();
-        }
-        // who asked, normalised: anything that is not exactly ADMIN is the account's own owner,
-        // which is also the honest reading of a fact from before the field existed — until then
-        // security had one deletion route and only the owner could walk it
-        String initiatedBy = ClosureInitiator.of(fact.node().path(ClosureMessages.Field.INITIATED_BY).asText()).wire();
-        JsonNode policy = readPolicy.value().orElse(null);
-        String storedPolicy = policy == null ? null : write(policy);
-        BeginOffboarding.Begun begun = begin.execute(factId, email, storedPolicy, securitySagaId,
-                initiatedBy, userId, Instant.now(clock));
-        if (begun.nothingToPurge()) {
-            if (!begun.completedNow()) {
-                // the once-latch said no, and there are two ways it can: the fact is a replay and
-                // the saga finished long ago, or the saga this fact joined recorded a quorum this
-                // participant-less configuration has no business declaring reached. Either way
-                // nothing is announced here — a settled case owes at most a re-publication, which
-                // is the outbox's business (unannouncedOutcomes), and a case still collecting is
-                // the sweeper's
-                LOG.info("deletion fact for {}: nothing to purge here, and this saga is not this"
-                        + " call's to complete; no announcement (saga {})", Masked.address(email),
-                        begun.sagaId());
-                return List.of();
-            }
-            LOG.info("no content participants configured; portal instantly clean for {}", Masked.address(email));
-            return List.of(outcome(ClosureMessages.PORTAL_CONTENT_PURGED, email, begun.sagaId(),
-                    securitySagaId, null));
-        }
-        LOG.info("commanding the content purge for {} (saga {}, requested by {})", Masked.address(email),
-                begun.sagaId(), initiatedBy);
-        return List.of(purgeCommand(begun.sagaId(), userId, policy, initiatedBy));
-    }
-
-    /**
-     * The same move as the fact above: the reads are the envelope's, the decision is the saga's.
-     *
-     * <p>The rule kept intact through it — and it is subtle enough to be worth stating twice — is
-     * that an ABSENT {@code sagaId} degrades to the email lookup (an older producer) while a
-     * PRESENT but unreadable one drops. A producer that wrote the field and failed to fill it is
-     * mangled, not old, and degrading there would reopen by the back door exactly the hole the
-     * precise address closed: a mangled echo of a finished case landing on a NEWER saga for the
-     * same account.
-     */
-    private List<Outgoing> onConfirmation(Envelope confirmation, String participant) {
-        Envelope.Result<UUID> readUserId = confirmation.requiredUuid(ClosureMessages.Field.USER_ID);
-        Envelope.Result<Optional<UUID>> readSagaId = confirmation.optionalUuid("sagaId");
-        List<String> refusals = Stream.of(readUserId, readSagaId)
-                .flatMap(result -> result.errors().stream()).toList();
-        if (!refusals.isEmpty()) {
-            LOG.warn("dropping a {} confirmation this service cannot place ({}): {}",
-                    participant, refusals, confirmation.summary());
-            return List.of();
-        }
-        UUID userId = readUserId.value();
-        UUID sagaId = readSagaId.value().orElse(null);
-        Optional<Recorded> landed =
-                confirm.execute(userId, sagaId, participant, Instant.now(clock));
-        // two outcomes that used to share one line, and they are not the same event: a stray
-        // recorded NOTHING (no saga is waiting for it — a closed case, or an account with no
-        // deletion under way), while a recorded confirmation is progress. Logging both as
-        // "recorded ... saga not complete yet" told an operator chasing a stuck deletion that the
-        // confirmation had been stored, when it had been dropped
-        if (landed.isEmpty()) {
-            LOG.info("dropping stray {} purge confirmation for user {}: no saga is waiting for it",
-                    participant, userId);
-            return List.of();
-        }
-        if (!landed.get().completedSaga()) {
-            LOG.info("recorded {} purge confirmation for user {}; saga not complete yet",
-                    participant, userId);
-            return List.of();
-        }
-        LOG.info("all participants confirmed the mark for user {}; closing the saga (the erasure is"
-                + " commanded now) and announcing the portal purged", userId);
-        String email = landed.get().email();   // the verdict still names the account to identity
-        // ORDER MATTERS, and not for the reason it looks like. The closure is what makes the
-        // erasure real, and the verdict is what lets security delete the account; publishing the
-        // closure first means the irreversible step is on the wire before anybody is told the
-        // portal is clean. Neither is marked announced until BOTH have reached the broker, so a
-        // half-published pair is simply re-published by the next sweep.
-        return List.of(
-                participantCommand(ERASE_COMMAND, landed.get().sagaId(), landed.get().userId(),
-                        landed.get().policy(), landed.get().initiatedBy()),
-                outcome(ClosureMessages.PORTAL_CONTENT_PURGED, email, landed.get().sagaId(),
-                        landed.get().securitySagaId(), null));
+        return read.value().map(this::write);
     }
 
     private Outgoing purgeCommand(UUID sagaId, UUID userId, JsonNode policy, String initiatedBy) {

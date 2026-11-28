@@ -24,6 +24,18 @@
 
     <dependencies>
         <dependency>
+            <!-- the Transactions port on plain JDBC: Helidon SE brings no transaction engine -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>infrastructure-jdbc-transactions</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <!-- the composition root builds the scenarios from the use cases -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>offboarding-usecase</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>offboarding-application</artifactId>
             <version>${project.version}</version>

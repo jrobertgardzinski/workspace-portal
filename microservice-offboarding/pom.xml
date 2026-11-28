@@ -46,6 +46,7 @@
     <modules>
         <module>offboarding-domain</module>
         <module>offboarding-usecase</module>
+        <module>offboarding-orchestration</module>
         <module>offboarding-application</module>
         <module>offboarding-infrastructure</module>
     </modules>

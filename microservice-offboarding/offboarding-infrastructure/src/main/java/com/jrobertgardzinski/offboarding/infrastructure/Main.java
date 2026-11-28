@@ -5,6 +5,11 @@ import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.jrobertgardzinski.observation.Observations;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
+import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.jdbc.JdbcTransactions;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
@@ -12,7 +17,6 @@ import io.helidon.webserver.WebServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -186,8 +190,13 @@ public final class Main {
                 Duration.ofSeconds(longEnv("OFFBOARDING_ALIVE_STALL_SEC",
                         DEFAULT_ALIVE_STALL.toSeconds(), 1, Long.MAX_VALUE)));
 
-        DataSource dataSource = Database.migratedDataSource();
-        SagaStore store = new JdbcSagaStore(dataSource);
+        // the one transaction engine: each scenario runs in a transaction the runner opens on it, and
+        // the store, handed the engine's data source, joins that transaction; outside a scenario
+        // (the loop marking what it announced) a store call commits alone, as it always did
+        JdbcTransactions transactions = new JdbcTransactions(Database.migratedDataSource());
+        SagaStore store = new JdbcSagaStore(transactions.dataSource());
+        OrchestrationRunner runner = new OrchestrationRunner(transactions);
+        Clock clock = Clock.systemUTC();
         var participants = Map.copyOf(participantByTopic).values().stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
         // the composition root's one watcher: everything that states a fact is handed THIS, and
@@ -195,10 +204,11 @@ public final class Main {
         // unobserved rather than broken — which is the whole point of the port
         ExportedObservations observations = new ExportedObservations();
         EventsRouter router = new EventsRouter(
-                new BeginOffboarding(store, participants),
-                new RecordConfirmation(store, participants),
-                new SweepOverdue(store, purgeTimeout, maxPurgeRetries, republishAfter, retention),
-                new ObjectMapper(), Clock.systemUTC(), observations);
+                new OpenOffboarding(new BeginOffboarding(store, participants), clock),
+                new RecordPurgeConfirmation(new RecordConfirmation(store, participants), clock),
+                new SweepOverdueSagas(
+                        new SweepOverdue(store, purgeTimeout, maxPurgeRetries, republishAfter, retention), clock),
+                runner, new ObjectMapper(), clock, observations);
 
         String bootstrap = System.getenv().getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "").trim();
         KafkaLoop kafkaLoop = null;

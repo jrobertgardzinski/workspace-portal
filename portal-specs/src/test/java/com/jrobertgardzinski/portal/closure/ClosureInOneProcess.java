@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.portal.closure;
 
+import com.jrobertgardzinski.offboarding.application.Routers;
 import com.jrobertgardzinski.identity.UserId;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -202,7 +203,7 @@ public final class ClosureInOneProcess {
         // the saga table is this world's row too, and a rollback has to put it back
         world.alsoRestoring(this::sagaRowsNow);
         Set<String> participants = Set.of(MEMES, COMMENTS, COLLECTIONS);
-        router = new EventsRouter(
+        router = Routers.over(
                 new BeginOffboarding(sagas, participants),
                 new RecordConfirmation(sagas, participants),
                 new SweepOverdue(sagas, PURGE_TIMEOUT),

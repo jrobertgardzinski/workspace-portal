@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
+import com.jrobertgardzinski.offboarding.application.Routers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.application.Destination;
 import com.jrobertgardzinski.offboarding.application.EventsRouter;
@@ -65,7 +66,7 @@ class SweeperCorrelationIdTest {
     /** One sweeper pass over a saga nobody ever confirmed, with the retries already spent. */
     private static List<EventsRouter.Outgoing> capitulatingSweepOver(FakeSagaStore store) {
         Set<String> participants = Set.of("memes");
-        EventsRouter router = new EventsRouter(
+        EventsRouter router = Routers.over(
                 new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, Duration.ofSeconds(120), 0, SweepOverdue.DEFAULT_REPUBLISH_AFTER,

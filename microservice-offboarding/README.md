@@ -49,17 +49,23 @@ could not be read without reading Kafka. A package cannot prevent that; a missin
   it. No transport, no framework.
 - **offboarding-usecase** — the use cases, one per door into the process manager:
   `BeginOffboarding`, `RecordConfirmation`, `SweepOverdue`, working over that port.
-- **offboarding-application** — the orchestrator: `EventsRouter`, the switchboard between those
-  use cases, talking in `Source` and `Destination` and knowing no transport at all. The scenarios
-  and every contract with a neighbour live here, because this is the layer that owns the
-  conversation.
+- **offboarding-orchestration** — one scenario per door, each an `AllOrNothing` the kernel's
+  `OrchestrationRunner` runs in one transaction: `OpenOffboarding`, `RecordPurgeConfirmation`,
+  `SweepOverdueSagas`. Each reads its message through suppliers and answers with a named result
+  (`PurgeCommanded`, `Stray`, `Unplaceable`…). `ScenarioRulesTest` holds the layer's rules.
+- **offboarding-application** — the orchestrator: `EventsRouter`, the switchboard that hands each
+  message to its scenario through the runner and turns the answer into what to send, talking in
+  `Source` and `Destination` and knowing no transport at all. It sees the use cases in its tests
+  only, so it cannot call one past the runner. The Gherkin scenarios and every contract with a
+  neighbour live here, because this is the layer that owns the conversation.
 - **offboarding-infrastructure** — the deployable, and everything with the outside in it:
   `KafkaLoop` (consume, route, publish with the correlation-id header, commit), `SagaTopics`
   (the only class that knows a topic name — swapping it for an in-memory bus is what "the same
   saga in a monolith" means in practice), `JdbcSagaStore`
   (Postgres / H2-PG-mode, Flyway; confirmations are ROWS, never per-participant columns),
   `/health` + `/metrics` over HTTP, and `Main` — the composition root that decides which adapter
-  each port gets. It keeps the artifact name `microservice-offboarding.jar`, so the Dockerfile,
+  each port gets, and the one transaction engine (`JdbcTransactions` from the kernel: Helidon SE
+  brings none), whose data source the store is handed so it joins the scenario's transaction. It keeps the artifact name `microservice-offboarding.jar`, so the Dockerfile,
   the compose build and the CI boot smoke only had to learn one new path.
 
 Idempotence is the law (workspace ADR 0006, enforced by the generic `IdempotentCommandsTest`):

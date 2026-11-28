@@ -59,6 +59,14 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- Routers: the router over the use cases, as the offboarding tests build it -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>offboarding-application</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <!-- its in-memory saga store, written for the orchestrator's own specs -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>offboarding-usecase</artifactId>

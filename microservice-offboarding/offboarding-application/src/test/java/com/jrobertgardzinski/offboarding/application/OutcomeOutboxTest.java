@@ -44,7 +44,7 @@ class OutcomeOutboxTest {
 
     OutcomeOutboxTest() {
         Set<String> participants = Set.copyOf(TOPICS.values());
-        router = new EventsRouter(new BeginOffboarding(store, participants),
+        router = Routers.over(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, Duration.ofMinutes(2)),
                 new ObjectMapper(),
@@ -118,7 +118,7 @@ class OutcomeOutboxTest {
 
     @Test
     void the_instantly_clean_outcome_rides_the_same_outbox() {
-        EventsRouter bare = new EventsRouter(new BeginOffboarding(store, Set.of()),
+        EventsRouter bare = Routers.over(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
                 new SweepOverdue(store, Duration.ofMinutes(2)),
                 new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC));

@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.offboarding.application.appsteps;
 
+import com.jrobertgardzinski.offboarding.application.Routers;
 import com.jrobertgardzinski.offboarding.application.Destination;
 import com.jrobertgardzinski.offboarding.application.Source;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -57,7 +58,7 @@ public class OffboardingSteps {
         // the map is still keyed by topic because the SCENARIOS name participants that way; the
         // router never sees it — it hears a Source and answers a Destination
         Set<String> participants = Set.copyOf(participantByTopic.values());
-        router = new EventsRouter(
+        router = Routers.over(
                 new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, TIMEOUT),
