@@ -72,6 +72,22 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- what FakeSagaStore from that test-jar keeps its rows in: a test-jar does not bring
+                 its test scope along -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+            <exclusions>
+                <!-- only the table and its engine are used; the kit's test starter serves its
+                     contract tests, which nothing here extends -->
+                <exclusion>
+                    <groupId>com.jrobertgardzinski</groupId>
+                    <artifactId>unit-test-starter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <!-- the words this saga shares with identity and with every participant: the message
                  names the router routes on, and who asked for the closure (ClosureInitiator,
                  which normalises the basis before it reaches a use case) -->

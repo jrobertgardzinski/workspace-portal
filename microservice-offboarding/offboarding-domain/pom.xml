@@ -21,8 +21,9 @@
          declaring what it uses, is what would make the guarantee real — four modules' worth of
          declarations, and the owner's call, not a passing edit.
 
-         The test-scoped line below is the saga's own vocabulary and nothing more: SagaStore's fake,
-         which lives beside the port, is opened with a ClosureInitiator. -->
+         The test-scoped lines below serve SagaStore's fake, which lives beside the port, and nothing
+         more: it is opened with a ClosureInitiator (the saga's own vocabulary), and it keeps its rows
+         in the test kit's tables, so that it rolls back with the database it is given. -->
     <parent>
         <groupId>com.jrobertgardzinski</groupId>
         <artifactId>microservice-offboarding</artifactId>
@@ -41,6 +42,22 @@
             <artifactId>account-closure</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- FakeSagaStore keeps its rows in the kit's tables, which roll back with the database
+                 they are given -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+            <exclusions>
+                <!-- only the table and its engine are used; the kit's test starter serves its
+                     contract tests, which nothing here extends -->
+                <exclusion>
+                    <groupId>com.jrobertgardzinski</groupId>
+                    <artifactId>unit-test-starter</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 

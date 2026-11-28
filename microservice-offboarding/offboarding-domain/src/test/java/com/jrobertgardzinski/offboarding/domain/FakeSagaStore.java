@@ -2,11 +2,12 @@ package com.jrobertgardzinski.offboarding.domain;
 
 import com.jrobertgardzinski.closure.ClosureInitiator;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryTable;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,62 +21,106 @@ import java.util.UUID;
  *
  * <p>Published in this module's test-jar so the boundary tests, which drive the real loop against
  * a real broker, can still use one store instead of growing a second copy.
- * The test double: the same transition semantics as the JDBC store, in two maps. */
+ *
+ * <p>The same transition semantics as the JDBC store, in two tables that roll back with the
+ * database they are given ({@link InMemoryTable}): a scenario that fails half-way leaves no saga
+ * opened, confirmed or charged, exactly as a transaction that does not commit takes its UPDATE
+ * along. That is why a {@link Saga} is never changed where it lies: every transition below builds
+ * the next row and puts it in place of the old one, so the table's copy of its rows at the start of
+ * a transaction is a real snapshot and not a list of references to rows that kept moving.
+ */
 public class FakeSagaStore implements SagaStore {
 
-    /** One saga's mutable progress — package-visible for the tests' state fingerprints. */
+    /**
+     * One saga's progress, as it stood when it was read — package-visible fields for the tests'
+     * state fingerprints. Immutable: the store replaces a row whole on every transition, so a row
+     * somebody read earlier keeps saying what was true then.
+     */
     public static final class Saga {
         public final UUID id;
         public final UUID factId;
         public final String email;
-        public String state = "STARTED";
+        public final String state;
         public final Instant createdAt;
-        public Instant updatedAt;
-        public final Set<String> confirmed = new HashSet<>();
+        public final Instant updatedAt;
+        public final Set<String> confirmed;
         /** The mini-outbox flag: set only after the outcome demonstrably reached the broker. */
-        public boolean announced;
-        public int retries;
-        /** The leaver's choices as stored at start — verbatim JSON, or null (see V3). Not final:
-         *  an ADMIN's case that the account's own owner then asks for loses its conditions. */
-        public String policy;
+        public final boolean announced;
+        public final int retries;
+        /** The leaver's choices as stored at start — verbatim JSON, or null (see V3). A joining
+         *  fact may still drop them: an ADMIN's case that the account's own owner then asks for
+         *  loses its conditions. */
+        public final String policy;
         /** Security's handle on the deletion, echoed by the verdict — null when none (see V5). */
-        public UUID securitySagaId;
+        public final UUID securitySagaId;
         /** The quorum this saga opened with, or null when none was recorded (see V6). */
         public final Set<String> requiredParticipants;
         /** Who asked for the closure — decides whether the policy may be honoured (see V7). */
-        public String initiatedBy;
+        public final String initiatedBy;
         /** The leaver's identity as security stated it; null on a saga opened by an older fact. */
         public final UUID userId;
 
-        Saga(UUID factId, String email, String policy, UUID securitySagaId,
-             Set<String> requiredParticipants, Instant createdAt) {
-            this(UUID.randomUUID(), factId, email, policy, securitySagaId, requiredParticipants,
-                    createdAt, null);
-        }
-
-        Saga(UUID id, UUID factId, String email, String policy, UUID securitySagaId,
-             Set<String> requiredParticipants, Instant createdAt) {
-            this(id, factId, email, policy, securitySagaId, requiredParticipants, createdAt, null);
-        }
-
-        Saga(UUID id, UUID factId, String email, String policy, UUID securitySagaId,
-             Set<String> requiredParticipants, Instant createdAt, String initiatedBy) {
-            this(id, factId, email, policy, securitySagaId, requiredParticipants, createdAt, initiatedBy, null);
-        }
-
-        Saga(UUID id, UUID factId, String email, String policy, UUID securitySagaId,
-             Set<String> requiredParticipants, Instant createdAt, String initiatedBy, UUID userId) {
-            this.userId = userId;
-            this.initiatedBy = initiatedBy;
+        private Saga(UUID id, UUID factId, String email, String state, Instant createdAt,
+                     Instant updatedAt, Set<String> confirmed, boolean announced, int retries,
+                     String policy, UUID securitySagaId, Set<String> requiredParticipants,
+                     String initiatedBy, UUID userId) {
             this.id = id;
             this.factId = factId;
             this.email = email;
+            this.state = state;
+            this.createdAt = createdAt;
+            this.updatedAt = updatedAt;
+            this.confirmed = Set.copyOf(confirmed);
+            this.announced = announced;
+            this.retries = retries;
             this.policy = policy;
             this.securitySagaId = securitySagaId;
             this.requiredParticipants = requiredParticipants == null
                     ? null : Set.copyOf(requiredParticipants);
-            this.createdAt = createdAt;
-            this.updatedAt = createdAt;
+            this.initiatedBy = initiatedBy;
+            this.userId = userId;
+        }
+
+        /** A case just opened: STARTED, nobody confirmed, nothing announced, no retry charged. */
+        static Saga opened(UUID id, UUID factId, String email, String policy, UUID securitySagaId,
+                           Set<String> requiredParticipants, Instant createdAt, String initiatedBy,
+                           UUID userId) {
+            return new Saga(id, factId, email, "STARTED", createdAt, createdAt, Set.of(), false, 0,
+                    policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+        }
+
+        private Saga handedTo(UUID newSecuritySagaId) {
+            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, announced,
+                    retries, policy, newSecuritySagaId, requiredParticipants, initiatedBy, userId);
+        }
+
+        /** The owner's own request: the case is theirs now, and an administrator's conditions go. */
+        private Saga adoptedByItsOwner() {
+            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, announced,
+                    retries, null, securitySagaId, requiredParticipants, ClosureInitiator.SELF.wire(),
+                    userId);
+        }
+
+        private Saga confirmedBy(String participant) {
+            Set<String> more = new HashSet<>(confirmed);
+            more.add(participant);
+            return new Saga(id, factId, email, state, createdAt, updatedAt, more, announced,
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+        }
+
+        private Saga finishedAs(String finalState, Instant at) {
+            return new Saga(id, factId, email, finalState, createdAt, at, confirmed, announced,
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+        }
+
+        private Saga retriedAt(Instant at) {
+            return new Saga(id, factId, email, state, createdAt, at, confirmed, announced,
+                    retries + 1, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+        }
+
+        private Saga markedAnnounced() {
+            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, true,
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         private boolean finished() {
@@ -83,37 +128,49 @@ public class FakeSagaStore implements SagaStore {
         }
     }
 
-    private final Map<UUID, Saga> sagas = new LinkedHashMap<>();
+    private final InMemoryTable<UUID, Saga> sagas;
     /** Every fact ever answered with a saga id, the one that OPENED it and the ones that merely
      *  joined it — mirrors V8, without which a joining fact's redelivery forks a second saga
      *  once the case it joined has finished. */
-    private final Map<UUID, UUID> sagaByFact = new LinkedHashMap<>();
+    private final InMemoryTable<UUID, UUID> sagaByFact;
+
+    /** The sagas as rows of {@code database}: a transaction there that rolls back takes its changes here back too. */
+    public FakeSagaStore(FakeTransactions database) {
+        this.sagas = new InMemoryTable<>(database);
+        this.sagaByFact = new InMemoryTable<>(database);
+    }
+
+    /** A database of its own, which nothing else in the test opens a transaction in. */
+    public FakeSagaStore() {
+        this(new FakeTransactions());
+    }
 
     @Override
     public UUID start(Opening opening, Instant at) {
-        UUID replayed = sagaByFact.get(opening.factId());
-        if (replayed != null) {
-            return replayed;
+        Optional<UUID> replayed = sagaByFact.find(opening.factId());
+        if (replayed.isPresent()) {
+            return replayed.get();
         }
         Optional<Saga> running = running(opening.email());
         if (running.isPresent()) {
+            Saga joined = running.get();
             // a joining fact hands the running saga the handle of the security saga now waiting —
             // mirrors the JDBC adapter, including leaving it alone when the fact carried none
             if (opening.securitySagaId() != null) {
-                running.get().securitySagaId = opening.securitySagaId();
+                joined = joined.handedTo(opening.securitySagaId());
             }
             // and the one other thing a joining fact may change: an administrator's closure that
             // the OWNER then asks for themselves becomes the owner's, conditions dropped. Only
             // ever ADMIN → SELF; mirrors the JDBC adapter (see JdbcSagaStore#adoptSelfRequest)
             if (ClosureInitiator.of(opening.initiatedBy()) == ClosureInitiator.SELF
-                    && ClosureInitiator.of(running.get().initiatedBy) == ClosureInitiator.ADMIN) {
-                running.get().initiatedBy = ClosureInitiator.SELF.wire();
-                running.get().policy = null;
+                    && ClosureInitiator.of(joined.initiatedBy) == ClosureInitiator.ADMIN) {
+                joined = joined.adoptedByItsOwner();
             }
-            sagaByFact.put(opening.factId(), running.get().id);   // the join, remembered (V8)
-            return running.get().id;
+            sagas.put(joined.id, joined);
+            sagaByFact.put(opening.factId(), joined.id);   // the join, remembered (V8)
+            return joined.id;
         }
-        Saga saga = new Saga(UUID.randomUUID(), opening.factId(), opening.email(), opening.policy(),
+        Saga saga = Saga.opened(UUID.randomUUID(), opening.factId(), opening.email(), opening.policy(),
                 opening.securitySagaId(), opening.participants(), at, opening.initiatedBy(),
                 opening.userId());
         sagas.put(saga.id, saga);
@@ -128,22 +185,23 @@ public class FakeSagaStore implements SagaStore {
         // saga no longer STARTED) is a stray from a closed case, never an email fallback — the
         // fallback exists solely for confirmations without the field. Mirrors the JDBC adapter.
         Optional<Saga> target = sagaId != null
-                ? Optional.ofNullable(sagas.get(sagaId)).filter(saga -> "STARTED".equals(saga.state))
+                ? sagas.find(sagaId).filter(saga -> "STARTED".equals(saga.state))
                 : runningOf(userId);
-        return target.map(saga -> {
-            saga.confirmed.add(participant);
+        return target.map(found -> {
+            Saga saga = found.confirmedBy(participant);
             // the quorum the saga opened with wins over the caller's configuration whenever it
             // recorded one — mirrors the JDBC adapter
             Set<String> quorum = saga.requiredParticipants == null
                     ? required : saga.requiredParticipants;
             if (saga.confirmed.containsAll(quorum)) {
-                saga.state = "COMPLETED";   // the once-latch: running() no longer finds it
-                saga.updatedAt = at;
+                saga = saga.finishedAs("COMPLETED", at);   // the once-latch: running() no longer finds it
+                sagas.put(saga.id, saga);
                 // the policy rides back out with the completing confirmation: the caller sends
                 // the CLOSURE command next, and that is what carries it to the participants
                 return new Recorded(saga.id, saga.securitySagaId, true, saga.policy, saga.initiatedBy,
                         saga.userId, saga.email);
             }
+            sagas.put(saga.id, saga);
             return new Recorded(saga.id, saga.securitySagaId, false, saga.policy, saga.initiatedBy,
                     saga.userId, saga.email);
         });
@@ -153,13 +211,12 @@ public class FakeSagaStore implements SagaStore {
     public boolean complete(UUID sagaId, Instant at) {
         // the saga named, and only while it waits for nobody — mirrors the JDBC adapter, including
         // the null quorum (a saga that recorded none) deferring to the caller
-        Saga saga = sagas.get(sagaId);
-        if (saga == null || !"STARTED".equals(saga.state)
-                || (saga.requiredParticipants != null && !saga.requiredParticipants.isEmpty())) {
+        Optional<Saga> saga = sagas.find(sagaId);
+        if (saga.isEmpty() || !"STARTED".equals(saga.get().state)
+                || (saga.get().requiredParticipants != null && !saga.get().requiredParticipants.isEmpty())) {
             return false;
         }
-        saga.state = "COMPLETED";
-        saga.updatedAt = at;
+        sagas.put(sagaId, saga.get().finishedAs("COMPLETED", at));
         return true;
     }
 
@@ -167,7 +224,7 @@ public class FakeSagaStore implements SagaStore {
     public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at) {
         List<Retry> retries = new ArrayList<>();
         List<Compensated> compensated = new ArrayList<>();
-        for (Saga saga : sagas.values()) {
+        for (Saga saga : sagas.all()) {
             // updatedAt, not createdAt: the deadline runs from the last delivered re-command —
             // mirrors the JDBC adapter (see SagaStore#sweepOverdue for why birth was wrong)
             if ("STARTED".equals(saga.state) && saga.updatedAt.isBefore(cutoff)) {
@@ -178,8 +235,7 @@ public class FakeSagaStore implements SagaStore {
                     retries.add(new Retry(saga.id, saga.email, saga.policy, saga.initiatedBy,
                             saga.retries, saga.userId));
                 } else {
-                    saga.state = "COMPENSATED";
-                    saga.updatedAt = at;
+                    sagas.put(saga.id, saga.finishedAs("COMPENSATED", at));
                     compensated.add(new Compensated(saga.id, saga.email, Set.copyOf(saga.confirmed),
                             saga.securitySagaId, saga.userId));
                 }
@@ -190,14 +246,13 @@ public class FakeSagaStore implements SagaStore {
 
     @Override
     public boolean retryDelivered(UUID sagaId, int retriesSoFar, Instant at) {
-        Saga saga = sagas.get(sagaId);
+        Optional<Saga> saga = sagas.find(sagaId);
         // the round the sweep offered, not just any round — mirrors the JDBC adapter's
         // "AND retries = ?", without which two sweepers charge one re-command twice
-        if (saga != null && "STARTED".equals(saga.state) && saga.retries == retriesSoFar) {
-            saga.retries++;
+        if (saga.isPresent() && "STARTED".equals(saga.get().state) && saga.get().retries == retriesSoFar) {
             // the stamp that gives the participant its budget: the sweep's overdue clock restarts
             // here — mirrors the JDBC adapter, the caller's instant in both
-            saga.updatedAt = at;
+            sagas.put(sagaId, saga.get().retriedAt(at));
             return true;   // charged — mirrors the JDBC adapter's updated-row count
         }
         return false;      // the no-op on a finished or unknown saga: nothing to meter
@@ -205,15 +260,12 @@ public class FakeSagaStore implements SagaStore {
 
     @Override
     public void markAnnounced(UUID sagaId) {
-        Saga saga = sagas.get(sagaId);
-        if (saga != null) {
-            saga.announced = true;
-        }
+        sagas.find(sagaId).ifPresent(saga -> sagas.put(sagaId, saga.markedAnnounced()));
     }
 
     @Override
     public List<PendingOutcome> unannouncedOutcomes(Instant olderThan) {
-        return sagas.values().stream()
+        return sagas.all().stream()
                 .filter(saga -> saga.finished() && !saga.announced && saga.updatedAt.isBefore(olderThan))
                 .map(saga -> new PendingOutcome(saga.id, saga.email, saga.state,
                         "COMPENSATED".equals(saga.state) ? Set.copyOf(saga.confirmed) : Set.<String>of(),
@@ -223,12 +275,11 @@ public class FakeSagaStore implements SagaStore {
 
     @Override
     public int deleteFinishedBefore(Instant olderThan) {
-        List<UUID> gone = sagas.values().stream()
+        List<UUID> gone = sagas.all().stream()
                 .filter(saga -> saga.finished() && saga.announced && saga.updatedAt.isBefore(olderThan))
                 .map(saga -> saga.id)
                 .toList();
-        gone.forEach(sagas::remove);
-        sagaByFact.values().removeIf(gone::contains);
+        gone.forEach(this::forgetRowAndClaims);
         return gone.size();
     }
 
@@ -243,39 +294,58 @@ public class FakeSagaStore implements SagaStore {
 
     /** The same seeding, with security's handle on the deletion — for the verdict-echo tests. */
     public UUID startWithId(UUID sagaId, UUID factId, String email, UUID userId, UUID securitySagaId, Instant at) {
-        Saga saga = new Saga(sagaId, factId, email, null, securitySagaId, null, at, null, userId);
+        Saga saga = Saga.opened(sagaId, factId, email, null, securitySagaId, null, at, null, userId);
         sagas.put(saga.id, saga);
         sagaByFact.put(saga.factId, saga.id);
         return saga.id;
     }
 
     /**
-     * Test seeding only, and the one thing a ROLLBACK needs: the row is gone, and so is the fact's
-     * claim on it, so a redelivery of that fact opens the case again.
+     * Test seeding only, and one of the two things a hand-made ROLLBACK needs: the row is gone, and
+     * so is the fact's claim on it, so a redelivery of that fact opens the case again.
      *
      * <p>The JDBC twin has no such method and needs none — a transaction that does not commit takes
-     * the INSERT with it. This class is the transaction as well as the table, so a consumer that
-     * stages a failed unit of work over it (portal-specs' races layer) has no other way to put the
-     * table back the way it found it.
+     * the INSERT with it, and so does this class when it is given the database the transaction is
+     * open in. A consumer that stages its failed units of work by hand instead (portal-specs' races
+     * layer, whose transactions are snapshots of its whole world) has no other way to put the table
+     * back the way it found it.
      */
     public void forget(UUID sagaId) {
-        sagas.remove(sagaId);
-        sagaByFact.values().removeIf(sagaId::equals);
+        forgetRowAndClaims(sagaId);
+    }
+
+    /**
+     * Test seeding only, the other half of that hand-made rollback: a row read earlier goes back in
+     * place of whatever stands under its id now. A row read from {@link #all()} is the saga as it
+     * was at that moment, since none is ever changed in place.
+     */
+    public void putBack(Saga row) {
+        sagas.put(row.id, row);
+        sagaByFact.put(row.factId, row.id);
     }
 
     /** The observable state, for the generic idempotence test's fingerprints. */
     public List<Saga> all() {
-        return new ArrayList<>(sagas.values());
+        return sagas.all();
+    }
+
+    private void forgetRowAndClaims(UUID sagaId) {
+        sagas.remove(sagaId);
+        sagaByFact.snapshot().entrySet().stream()
+                .filter(claim -> sagaId.equals(claim.getValue()))
+                .map(Map.Entry::getKey)
+                .toList()
+                .forEach(sagaByFact::remove);
     }
 
     private Optional<Saga> running(String email) {
-        return sagas.values().stream()
+        return sagas.all().stream()
                 .filter(saga -> saga.email.equals(email) && "STARTED".equals(saga.state))
                 .findFirst();
     }
 
     private Optional<Saga> runningOf(UUID userId) {
-        return sagas.values().stream()
+        return sagas.all().stream()
                 .filter(saga -> userId != null && userId.equals(saga.userId) && "STARTED".equals(saga.state))
                 .findFirst();
     }
