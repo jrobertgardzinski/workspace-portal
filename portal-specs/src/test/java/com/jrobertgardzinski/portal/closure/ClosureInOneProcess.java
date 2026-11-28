@@ -523,37 +523,25 @@ public final class ClosureInOneProcess {
     }
 
     /**
-     * The saga rows as they are now, and the way back to them. Only the fields a step can move —
-     * the state, the instant, whose confirmations have been counted, whether the outcome has been
-     * announced and how many retries were charged.
+     * The saga rows as they are now, and the way back to them. The store never changes a row in
+     * place — every transition puts a new one under the same id — so the rows read here ARE the
+     * state to go back to, and going back is putting them back.
      *
      * <p>A case OPENED inside the failed transaction is forgotten, row and fact claim together, so
      * redelivering the announcement opens it again. That is what {@code FakeSagaStore#forget}
-     * exists for: this class is the table and the transaction at once, while the JDBC twin gets
-     * the same thing for nothing, since a transaction that does not commit takes its INSERT along.
+     * exists for: this class stages its transactions as snapshots of the whole world rather than
+     * opening them in the database the store was built on, while the JDBC twin gets the same thing
+     * for nothing, since a transaction that does not commit takes its INSERT along.
      */
     private Snapshot sagaRowsNow() {
-        record Row(FakeSagaStore.Saga saga, String state, java.time.Instant updatedAt,
-                   Set<String> confirmed, boolean announced, int retries) {
-        }
-        List<Row> then = sagas.all().stream()
-                .map(saga -> new Row(saga, saga.state, saga.updatedAt, Set.copyOf(saga.confirmed),
-                        saga.announced, saga.retries))
-                .toList();
-        Set<java.util.UUID> thereThen = then.stream().map(row -> row.saga().id)
+        List<FakeSagaStore.Saga> then = sagas.all();
+        Set<java.util.UUID> thereThen = then.stream().map(saga -> saga.id)
                 .collect(java.util.stream.Collectors.toSet());
         return () -> {
             // a case OPENED by the transaction that failed is a case that was never opened
             sagas.all().stream().map(saga -> saga.id).filter(id -> !thereThen.contains(id))
                     .toList().forEach(sagas::forget);
-            then.forEach(row -> {
-                row.saga().state = row.state();
-                row.saga().updatedAt = row.updatedAt();
-                row.saga().confirmed.clear();
-                row.saga().confirmed.addAll(row.confirmed());
-                row.saga().announced = row.announced();
-                row.saga().retries = row.retries();
-            });
+            then.forEach(sagas::putBack);
         };
     }
 
