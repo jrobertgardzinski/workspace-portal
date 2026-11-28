@@ -47,7 +47,7 @@ could not be read without reading Kafka. A package cannot prevent that; a missin
   `SweepResult`, `PendingOutcome`), the facts this service states about itself (`Observation`) and
   the `SagaStore` port the saga is persisted through, with its fake and its contract test beside
   it. No transport, no framework.
-- **offboarding-system** — the use cases, one per door into the process manager:
+- **offboarding-usecase** — the use cases, one per door into the process manager:
   `BeginOffboarding`, `RecordConfirmation`, `SweepOverdue`, working over that port.
 - **offboarding-application** — the orchestrator: `EventsRouter`, the switchboard between those
   use cases, talking in `Source` and `Destination` and knowing no transport at all. The scenarios

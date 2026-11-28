@@ -16,7 +16,7 @@
         <version>1.0.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>offboarding-system</artifactId>
+    <artifactId>offboarding-usecase</artifactId>
     <properties>
         <offboarding.repo.root>${project.parent.basedir}</offboarding.repo.root>
     </properties>

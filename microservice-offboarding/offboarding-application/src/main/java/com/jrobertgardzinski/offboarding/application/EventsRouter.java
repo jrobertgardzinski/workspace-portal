@@ -13,12 +13,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jrobertgardzinski.offboarding.system.BeginOffboarding;
-import com.jrobertgardzinski.offboarding.system.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
-import com.jrobertgardzinski.offboarding.system.SweepOverdue;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

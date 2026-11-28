@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.offboarding.system;
+package com.jrobertgardzinski.offboarding.usecase;
 
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import io.qameta.allure.Epic;

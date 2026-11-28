@@ -2,9 +2,9 @@ package com.jrobertgardzinski.offboarding.application;
 
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jrobertgardzinski.offboarding.system.BeginOffboarding;
-import com.jrobertgardzinski.offboarding.system.RecordConfirmation;
-import com.jrobertgardzinski.offboarding.system.SweepOverdue;
+import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 
 import java.time.Clock;
 import java.time.Duration;

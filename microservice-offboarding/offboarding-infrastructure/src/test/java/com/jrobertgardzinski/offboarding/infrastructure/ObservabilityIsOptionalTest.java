@@ -42,7 +42,7 @@ class ObservabilityIsOptionalTest {
      */
     private static final List<Path> ABOVE_INFRASTRUCTURE = List.of(
             Path.of("../offboarding-domain/src/main/java"),
-            Path.of("../offboarding-system/src/main/java"),
+            Path.of("../offboarding-usecase/src/main/java"),
             Path.of("../offboarding-application/src/main/java"));
 
     /**

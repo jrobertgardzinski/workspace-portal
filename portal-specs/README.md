@@ -54,6 +54,6 @@ holding them — which is how it came to look like a third kind of double.
 
 The two classes portal-specs consumes from the neighbouring repositories are compliant as well
 since 28.09.2026: `collections-application`'s `FakeCollectionRepository` (which `FakeFavourites`
-extends) and `offboarding-system`'s `FakeSagaStore` were `InMemory*` while being fakes, which is
+extends) and `offboarding-usecase`'s `FakeSagaStore` were `InMemory*` while being fakes, which is
 the one name the table reserves for a production adapter. The rename was their repositories'
 commit, not this one's — this note says the estate now spells it one way.

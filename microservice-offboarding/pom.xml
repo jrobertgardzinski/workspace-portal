@@ -45,7 +45,7 @@
     -->
     <modules>
         <module>offboarding-domain</module>
-        <module>offboarding-system</module>
+        <module>offboarding-usecase</module>
         <module>offboarding-application</module>
         <module>offboarding-infrastructure</module>
     </modules>
@@ -156,7 +156,7 @@
       Nothing with a framework in it belongs here. Until 2026-10-03 this block declared
       helidon-webserver, jackson-databind, kafka-clients, HikariCP, Flyway, Postgres, H2 and
       logback at compile scope, which handed all of them to offboarding-domain and
-      offboarding-system too - the two modules the comment above calls framework-free. The split
+      offboarding-usecase too - the two modules the comment above calls framework-free. The split
       was kept by hand; now the build keeps it, and "nothing here can see Kafka, the database or
       the HTTP endpoints except the one module whose job that is" is a fact about the classpath
       rather than a hope.

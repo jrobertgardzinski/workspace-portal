@@ -39,7 +39,7 @@
             <!-- the in-memory store the router fixture runs on; the loop tests drive the real
                  chain against a real broker and must not grow a second copy of it -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-system</artifactId>
+            <artifactId>offboarding-usecase</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

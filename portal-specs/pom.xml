@@ -61,7 +61,7 @@
         <dependency>
             <!-- its in-memory saga store, written for the orchestrator's own specs -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-system</artifactId>
+            <artifactId>offboarding-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <type>test-jar</type>
             <scope>test</scope>

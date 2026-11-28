@@ -25,12 +25,12 @@
     <dependencies>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-system</artifactId>
+            <artifactId>offboarding-usecase</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-system</artifactId>
+            <artifactId>offboarding-usecase</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

@@ -1,6 +1,6 @@
-package com.jrobertgardzinski.offboarding.system;
+package com.jrobertgardzinski.offboarding.usecase;
 
-import com.jrobertgardzinski.offboarding.system.SweepOverdue;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
 import org.junit.jupiter.api.DisplayName;

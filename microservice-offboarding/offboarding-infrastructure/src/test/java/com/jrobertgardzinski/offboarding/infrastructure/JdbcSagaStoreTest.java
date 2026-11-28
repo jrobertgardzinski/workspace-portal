@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
-import com.jrobertgardzinski.offboarding.system.SweepOverdue;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
