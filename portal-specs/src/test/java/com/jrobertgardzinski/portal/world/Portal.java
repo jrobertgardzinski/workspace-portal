@@ -27,7 +27,7 @@ import com.jrobertgardzinski.memes.domain.TagRepository;
 import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.PurgeRule;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import com.jrobertgardzinski.voting.VoteDirection;
 

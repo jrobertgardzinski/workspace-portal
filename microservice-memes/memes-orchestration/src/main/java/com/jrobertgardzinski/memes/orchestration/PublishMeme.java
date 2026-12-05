@@ -8,7 +8,7 @@ import com.jrobertgardzinski.memes.image.OptimizedImage;
 import com.jrobertgardzinski.memes.image.WebImageOptimizer;
 import com.jrobertgardzinski.memes.usecase.ObjectStore;
 import com.jrobertgardzinski.orchestration.StepByStep;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import java.util.UUID;
 

@@ -2,7 +2,7 @@ package com.jrobertgardzinski.memes.orchestration;
 
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.orchestration.Orchestration;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;

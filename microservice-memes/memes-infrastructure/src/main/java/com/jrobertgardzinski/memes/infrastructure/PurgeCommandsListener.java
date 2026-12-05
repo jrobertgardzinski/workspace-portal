@@ -8,7 +8,7 @@ import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.jrobertgardzinski.memes.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import org.slf4j.Logger;

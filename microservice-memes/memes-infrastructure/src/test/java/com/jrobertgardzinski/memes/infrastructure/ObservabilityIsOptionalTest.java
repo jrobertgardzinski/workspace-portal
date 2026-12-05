@@ -6,7 +6,7 @@ import com.jrobertgardzinski.memes.domain.MemeErasure;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.memes.orchestration.WatchErasureBacklog;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.jrobertgardzinski.memes.config.ErasureTolerance;
 import com.jrobertgardzinski.memes.domain.MemeMetadata;
 import com.jrobertgardzinski.memes.domain.MemeStatus;

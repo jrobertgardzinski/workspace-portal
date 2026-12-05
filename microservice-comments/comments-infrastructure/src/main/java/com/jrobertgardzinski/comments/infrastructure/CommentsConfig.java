@@ -6,7 +6,7 @@ import com.jrobertgardzinski.comments.application.ErasureBacklogService;
 import com.jrobertgardzinski.comments.orchestration.AddComment;
 import com.jrobertgardzinski.comments.orchestration.WatchErasureBacklog;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.jrobertgardzinski.orchestration.spring.SpringTransactions;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
@@ -196,7 +196,7 @@ class CommentsConfig {
         return registry == null
                 ? new OrchestrationRunner(transactions)
                 : new OrchestrationRunner(transactions, new OrchestrationMetrics(registry),
-                        com.jrobertgardzinski.orchestration.Inbox.NONE);
+                        com.jrobertgardzinski.orchestration.once.Inbox.NONE);
     }
 
     @Bean

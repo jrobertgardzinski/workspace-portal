@@ -86,8 +86,8 @@ class StuckErasureWatchTest {
      * The scenario reads in a transaction of its own; this test is about the gauge and the log, so
      * its engine opens none and simply runs the work.
      */
-    private static final com.jrobertgardzinski.orchestration.Transactions NO_DATABASE =
-            new com.jrobertgardzinski.orchestration.Transactions() {
+    private static final com.jrobertgardzinski.orchestration.transaction.Transactions NO_DATABASE =
+            new com.jrobertgardzinski.orchestration.transaction.Transactions() {
                 @Override
                 public <T> T inTransaction(java.util.function.Supplier<T> work) {
                     return work.get();

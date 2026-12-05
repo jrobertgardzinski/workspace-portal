@@ -12,7 +12,7 @@ import com.jrobertgardzinski.comments.domain.Observation;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.RequestedRule;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import java.util.concurrent.atomic.AtomicInteger;
 

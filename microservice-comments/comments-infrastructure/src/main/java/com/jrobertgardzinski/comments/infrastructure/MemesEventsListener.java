@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.jrobertgardzinski.deletion.DeletionMessages;
 import com.jrobertgardzinski.deletion.MemeDeleted;
 import org.slf4j.Logger;

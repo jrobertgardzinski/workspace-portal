@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

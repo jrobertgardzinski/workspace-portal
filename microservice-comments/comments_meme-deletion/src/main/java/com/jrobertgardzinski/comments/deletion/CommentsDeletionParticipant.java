@@ -5,7 +5,7 @@ import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.deletion.CommentsDeleted;
 import com.jrobertgardzinski.deletion.DeletionOutcome;
 import com.jrobertgardzinski.deletion.MemeDeleted;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

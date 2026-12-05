@@ -79,7 +79,7 @@ final class OutboxTestDatabase {
     }
 
     /** What a saga participant is handed: the same transaction manager, as the kernel's port. */
-    com.jrobertgardzinski.orchestration.Transactions transactions() {
+    com.jrobertgardzinski.orchestration.transaction.Transactions transactions() {
         return new com.jrobertgardzinski.orchestration.spring.SpringTransactions(tx.getTransactionManager());
     }
 

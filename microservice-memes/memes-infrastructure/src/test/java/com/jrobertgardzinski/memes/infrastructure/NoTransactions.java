@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
-import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.orchestration.spring.SpringTransactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;

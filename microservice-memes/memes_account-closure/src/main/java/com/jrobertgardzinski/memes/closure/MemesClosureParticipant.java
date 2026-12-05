@@ -11,7 +11,7 @@ import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.memes.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.RequestedRule;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 /**
  * The meme service's side of the account-closure saga. MARK hides and confirms; ERASE destroys;

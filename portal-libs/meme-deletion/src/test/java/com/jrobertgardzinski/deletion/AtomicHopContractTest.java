@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.deletion;
 
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

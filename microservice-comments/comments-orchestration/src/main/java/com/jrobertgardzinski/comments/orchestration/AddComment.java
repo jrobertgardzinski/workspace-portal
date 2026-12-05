@@ -5,7 +5,7 @@ import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.usecase.MemeDirectory;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.StepByStep;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import java.util.UUID;
 

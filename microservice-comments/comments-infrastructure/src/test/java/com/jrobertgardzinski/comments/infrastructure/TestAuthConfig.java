@@ -102,7 +102,7 @@ public class TestAuthConfig {
     public Consumer<String> memesEventsAnnouncer(DeleteThread deleteThread,
                                                  RecordedCommentEvents commentEvents,
                                                  ObjectMapper mapper,
-                                                 com.jrobertgardzinski.orchestration.Transactions transactions) {
+                                                 com.jrobertgardzinski.orchestration.transaction.Transactions transactions) {
         MemesEventsListener listener =
                 new MemesEventsListener(deleteThread, commentEvents, mapper, transactions);
         return payload -> listener.receive(payload, null);   // no cid on the direct, broker-less path

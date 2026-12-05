@@ -6,7 +6,7 @@ import com.jrobertgardzinski.memes.domain.MemeRepository;
 import com.jrobertgardzinski.memes.usecase.ImageEncoder;
 import com.jrobertgardzinski.memes.usecase.ObjectStore;
 import com.jrobertgardzinski.orchestration.StepByStep;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 
 import java.util.Optional;
 

@@ -9,7 +9,7 @@ import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
 import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
 import com.jrobertgardzinski.comments.closure.CommentsClosureParticipant;
-import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.transaction.Transactions;
 import com.jrobertgardzinski.comments.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import org.slf4j.Logger;
