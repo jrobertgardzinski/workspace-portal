@@ -1,14 +1,16 @@
 package com.jrobertgardzinski.offboarding.application.appsteps;
 
+import com.jrobertgardzinski.offboarding.application.RecordingRouter;
 import com.jrobertgardzinski.offboarding.application.Routers;
 import com.jrobertgardzinski.offboarding.application.Destination;
+import com.jrobertgardzinski.offboarding.application.SagaMessage;
+import com.jrobertgardzinski.offboarding.application.SagaMessages;
 import com.jrobertgardzinski.offboarding.application.Source;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
-import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
@@ -31,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The scenarios drive the REAL router — the same code the Kafka loop calls — with the in-memory
- * store and a hand-wound clock; what the router answers is what the portal would publish.
+ * store and a hand-wound clock; what the case says, spelt by the real {@link SagaMessages}, is
+ * what the portal would publish.
  */
 public class OffboardingSteps {
 
@@ -40,9 +43,9 @@ public class OffboardingSteps {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private FakeSagaStore store;
-    private EventsRouter router;
+    private RecordingRouter router;
     private Instant now;
-    private final List<EventsRouter.Outgoing> announced = new ArrayList<>();
+    private final List<SagaMessage> announced = new ArrayList<>();
 
     @Before
     public void wire() {
@@ -58,7 +61,7 @@ public class OffboardingSteps {
         // the map is still keyed by topic because the SCENARIOS name participants that way; the
         // router never sees it — it hears a Source and answers a Destination
         Set<String> participants = Set.copyOf(participantByTopic.values());
-        router = Routers.over(
+        router = Routers.recording(
                 new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, TIMEOUT),
@@ -188,63 +191,45 @@ public class OffboardingSteps {
 
     @Given("the announcement reached security")
     public void announcementReachedSecurity() {
-        List<EventsRouter.Outgoing> outcomes = announced.stream()
+        List<SagaMessage> outcomes = announced.stream()
                 .filter(o -> o.destination().equals(Destination.SECURITY)).toList();
         assertFalse(outcomes.isEmpty(), "there is no announcement to have reached security");
-        outcomes.forEach(outcome -> store.markAnnounced(outcome.announcesSaga()));
-        announced.removeAll(outcomes);   // delivered and consumed; the story moves on
-    }
-
-    @Given("the announcement never left the portal")
-    public void announcementNeverLeftThePortal() {
-        // lost in transit before anyone could note it as announced — the saga keeps owing it
-        announced.removeIf(o -> o.destination().equals(Destination.SECURITY));
+        // delivered and consumed; the story moves on. Nothing to tell the saga about it: the
+        // verdict left in the transaction that finished the case, and getting it to security is
+        // the outbox's business, not the case's (until 2026-11-28 this step marked the saga
+        // announced, which is what kept the sweep from saying it again)
+        announced.removeAll(outcomes);
     }
 
     @When("the PURGE deadline passes")
     public void deadlinePasses() {
         now = now.plus(TIMEOUT).plusSeconds(1);
-        announced.addAll(sweepWithDeliveredRetries());
+        announced.addAll(router.sweepOverdue());
     }
 
     @Given("the PURGE deadline passed and every retry was exhausted")
     @When("the PURGE deadline passes and every retry is exhausted")
     public void deadlinePassesAndRetriesRunOut() {
-        // one deadline per retry, plus the one that finally capitulates: each DELIVERED re-command
+        // one deadline per retry, plus the one that finally capitulates: each charged re-command
         // buys the participant another whole timeout, so exhausting the budget takes
         // (retries + 1) x TIMEOUT of silence — not (retries + 1) sweeps of the same instant
         for (int sweep = 0; sweep <= SweepOverdue.DEFAULT_MAX_RETRIES; sweep++) {
             now = now.plus(TIMEOUT).plusSeconds(1);
-            announced.addAll(sweepWithDeliveredRetries());
+            announced.addAll(router.sweepOverdue());
         }
     }
 
     @When("the next SWEEP comes around")
     public void nextSweepComesAround() {
-        // late enough that a still-owed outcome is no longer "merely in flight"
-        now = now.plus(SweepOverdue.DEFAULT_REPUBLISH_AFTER).plusSeconds(1);
-        announced.addAll(sweepWithDeliveredRetries());
+        // a couple of sweep intervals later: nothing is overdue yet, and a settled case owes nothing
+        now = now.plus(Duration.ofSeconds(30));
+        announced.addAll(router.sweepOverdue());
     }
 
     @When("the RETENTION period passes")
     public void retentionPeriodPasses() {
         now = now.plus(SweepOverdue.DEFAULT_RETENTION).plusSeconds(1);
-        announced.addAll(sweepWithDeliveredRetries());
-    }
-
-    /**
-     * These scenarios assume the transport DELIVERS what the router answers — so, exactly like
-     * {@code KafkaLoop.settleDeliveries} after a proven send, a re-commanded purge reports back
-     * and burns one retry. (A broker outage, where nothing is delivered and nothing burns, is
-     * the integration test's story, not the choreography's.)
-     */
-    private List<EventsRouter.Outgoing> sweepWithDeliveredRetries() {
-        List<EventsRouter.Outgoing> swept = router.sweepOverdue();
-        swept.stream()
-                .map(EventsRouter.Outgoing::countsRetryFor)
-                .filter(java.util.Objects::nonNull)
-                .forEach(charge -> store.retryDelivered(charge.sagaId(), charge.retriesSoFar(), now));
-        return swept;
+        announced.addAll(router.sweepOverdue());
     }
 
     @Then("a PURGE command for {word} goes out to the content services")
@@ -279,7 +264,7 @@ public class OffboardingSteps {
 
     @Then("the portal commands the ERASURE of the content of {word}")
     public void erasureCommanded(String email) {
-        JsonNode command = onlyCommandOfType(EventsRouter.ERASE_COMMAND);
+        JsonNode command = onlyCommandOfType(SagaMessages.ERASE_COMMAND);
         assertEquals(idOf(email), command.path("userId").asText(), "the command names the leaver by id");
         assertTrue(command.hasNonNull("sagaId"),
                 "the closure names the case it closes, like every other command of this saga");
@@ -289,14 +274,14 @@ public class OffboardingSteps {
     public void erasureCommandCarriesPolicy(String memesRule, String commentsRule) {
         // the participants apply the rule at ERASURE time — the mark must change nothing — so the
         // choices the leaver made have to survive all the way to the closure, not just to the mark
-        JsonNode policy = onlyCommandOfType(EventsRouter.ERASE_COMMAND).path("policy");
+        JsonNode policy = onlyCommandOfType(SagaMessages.ERASE_COMMAND).path("policy");
         assertEquals(memesRule, policy.path("memes").asText());
         assertEquals(commentsRule, policy.path("comments").asText());
     }
 
     @Then("the portal commands the RESTORE of the content of {word}")
     public void restoreCommanded(String email) {
-        JsonNode command = onlyCommandOfType(EventsRouter.RESTORE_COMMAND);
+        JsonNode command = onlyCommandOfType(SagaMessages.RESTORE_COMMAND);
         assertEquals(idOf(email), command.path("userId").asText(), "the command names the leaver by id");
         assertTrue(command.path("policy").isMissingNode() || command.path("policy").isNull(),
                 "putting content back needs no policy: " + command);
@@ -307,7 +292,7 @@ public class OffboardingSteps {
         // ORDER, not merely presence. The closure is the irreversible act and the verdict is what
         // lets security delete the account; the compensation is what makes the apology true. Either
         // one announced first would mean the world learns the case is settled before it is.
-        String type = "ERASURE".equals(which) ? EventsRouter.ERASE_COMMAND : EventsRouter.RESTORE_COMMAND;
+        String type = "ERASURE".equals(which) ? SagaMessages.ERASE_COMMAND : SagaMessages.RESTORE_COMMAND;
         int command = indexOfFirst(o -> o.destination().equals(Destination.PARTICIPANTS)
                 && payloadOf(o).path("type").asText().equals(type));
         int outcome = indexOfFirst(o -> o.destination().equals(Destination.SECURITY));
@@ -348,7 +333,7 @@ public class OffboardingSteps {
         // the MARK commands only: the participants' topic also carries the closure that ended the
         // first case, which is a different message about the same address
         List<JsonNode> commands = allOn(Destination.PARTICIPANTS).stream()
-                .filter(command -> EventsRouter.MARK_COMMAND.equals(command.path("type").asText()))
+                .filter(command -> SagaMessages.MARK_COMMAND.equals(command.path("type").asText()))
                 .toList();
         assertEquals(2, commands.size(), "the command of the finished case and the fresh one");
         for (JsonNode command : commands) {
@@ -380,7 +365,7 @@ public class OffboardingSteps {
     @Then("no OUTCOME is announced yet")
     @Then("no OUTCOME is announced again")
     public void nothingAnnounced() {
-        List<EventsRouter.Outgoing> outcomes = announced.stream()
+        List<SagaMessage> outcomes = announced.stream()
                 .filter(o -> o.destination().equals(Destination.SECURITY)).toList();
         assertEquals(List.of(), outcomes, "no outcome may be announced yet");
     }
@@ -399,7 +384,7 @@ public class OffboardingSteps {
         return matching.get(0);
     }
 
-    private int indexOfFirst(java.util.function.Predicate<EventsRouter.Outgoing> match) {
+    private int indexOfFirst(java.util.function.Predicate<SagaMessage> match) {
         for (int i = 0; i < announced.size(); i++) {
             if (match.test(announced.get(i))) {
                 return i;
@@ -408,7 +393,7 @@ public class OffboardingSteps {
         return -1;
     }
 
-    private JsonNode payloadOf(EventsRouter.Outgoing outgoing) {
+    private JsonNode payloadOf(SagaMessage outgoing) {
         try {
             return mapper.readTree(outgoing.payload());
         } catch (Exception e) {

@@ -6,8 +6,10 @@
 
     <!-- The scenarios, one per door into the process manager, each run by the kernel's
          OrchestrationRunner in one transaction: open a case, record a confirmation, sweep the
-         overdue ones. They read their input from suppliers and answer with a named result; what
-         a result becomes on the wire is offboarding-application's business. -->
+         overdue ones. They read their input from suppliers, say what the case says through the
+         SagaAnnouncer port inside that same transaction, and answer with a named result; how a
+         sentence is spelt on the wire is offboarding-application's business, and which wire
+         carries it is infrastructure's. -->
     <parent>
         <groupId>com.jrobertgardzinski</groupId>
         <artifactId>microservice-offboarding</artifactId>
@@ -36,6 +38,22 @@
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit</artifactId>
             <version>1.4.1</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- the transaction promise of every scenario, proven here: the contract every AllOrNothing
+             must pass, on a database that breaks on request -->
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- the saga table's fake, which rolls back with that database -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>offboarding-domain</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
     </dependencies>

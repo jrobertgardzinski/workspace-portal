@@ -56,7 +56,7 @@ class SharedTopicCascadeTrafficTest {
     void the_cascade_announcement_is_not_a_confirmation() {
         RouterFixture fixture = router().withRunningSagaFor(LEAVER);
 
-        List<EventsRouter.Outgoing> out =
+        List<SagaMessage> out =
                 fixture.router.handle(Source.participant("comments"), commentsDeleted(UUID.randomUUID().toString()));
 
         assertEquals(List.of(), out, "the cascade's announcement is not addressed to the saga");
@@ -72,7 +72,7 @@ class SharedTopicCascadeTrafficTest {
     void the_first_cascade_hop_is_not_a_confirmation_either() {
         RouterFixture fixture = router().withRunningSagaFor(LEAVER);
 
-        List<EventsRouter.Outgoing> out =
+        List<SagaMessage> out =
                 fixture.router.handle(Source.participant("memes"), memeDeleted(UUID.randomUUID().toString()));
 
         assertEquals(List.of(), out);
@@ -92,7 +92,7 @@ class SharedTopicCascadeTrafficTest {
         // would arrive on. If any of it counted, the saga would close two participants short
         String memeId = UUID.randomUUID().toString();
         fixture.router.handle(Source.participant("memes"), memeDeleted(memeId));
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.participant("comments"), commentsDeleted(memeId));
+        List<SagaMessage> out = fixture.router.handle(Source.participant("comments"), commentsDeleted(memeId));
 
         assertEquals(List.of(), out, "no outcome may be announced while two participants are owed");
         assertEquals(java.util.Set.of("memes"), fixture.store.all().get(0).confirmed,

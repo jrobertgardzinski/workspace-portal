@@ -3,7 +3,6 @@ package com.jrobertgardzinski.offboarding.infrastructure;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.Opening;
-import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.domain.Retry;
 import com.jrobertgardzinski.offboarding.domain.SweepResult;
@@ -40,8 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The JDBC adapter on the same H2 (PostgreSQL mode) the dev profile runs — the same Flyway
  * migrations as production, no second schema to drift. Exercises what the in-memory double
  * mirrors: the running-saga lookup, the once-latch on completion, the retry-then-compensate
- * sweep, the outbox flag, and the retention window — plus the V2 UNIQUE constraints under
- * genuine thread races.
+ * sweep and the retention window — plus the V2 UNIQUE constraints under genuine thread races.
  */
 @Epic("Infrastructure")
 @Feature("Saga store")
@@ -81,8 +79,6 @@ class JdbcSagaStoreTest {
         Recorded recorded = store.confirm(idOf("alice@example.com"), saga, "memes", Set.of("memes"),
                 T0.plusSeconds(1)).orElseThrow();
         assertEquals(leaver, recorded.userId(), "the closure command needs it");
-        assertEquals(List.of(leaver), store.unannouncedOutcomes(T0.plusSeconds(60)).stream()
-                .map(PendingOutcome::userId).toList(), "a re-announced closure needs it too");
 
         UUID overdue = store.start(new Opening(UUID.randomUUID(), "bob@example.com", null, null,
                 Set.of("memes"), "SELF", leaver), T0);
@@ -289,9 +285,6 @@ class JdbcSagaStoreTest {
         assertEquals(List.of(new Compensated(saga, "alice@example.com", Set.of("memes"),
                         securitySaga, idOf("alice@example.com"))), swept.compensated(),
                 "the failure verdict carries the handle of the deletion it is about");
-        assertEquals(securitySaga,
-                store.unannouncedOutcomes(T0.plusSeconds(9999)).get(0).securitySagaId(),
-                "and so does the re-published one — a lost verdict may not lose its address");
     }
 
     @Test
@@ -441,8 +434,8 @@ class JdbcSagaStoreTest {
                     "attempt " + attempt + " re-commands instead of giving up, carrying the retry"
                             + " count the charge will pay for");
             assertEquals(List.of(), swept.compensated());
-            assertTrue(store.retryDelivered(saga, attempt - 1, due),   // the loop's word that the re-command
-                    "a delivery against a STARTED saga must report the charge");   // reached Kafka
+            assertTrue(store.retryDelivered(saga, attempt - 1, due),   // the sweep's charge, made with
+                    "a charge against a STARTED saga must report itself");   // the re-command it pays for
             lastAsked = due;
         }
         SweepResult early = sweepAt(lastAsked.plusSeconds(TIMEOUT - 1));
@@ -465,18 +458,20 @@ class JdbcSagaStoreTest {
     }
 
     @Test
-    void an_undelivered_retry_burns_nothing_and_never_capitulates() {
-        // the broker is down: every sweep offers the candidate, no retryDelivered() ever comes —
-        // the counter must stay untouched and the saga must NOT compensate, or three sweeps
-        // against a dead broker would announce a failure without one re-command on the wire
+    void an_uncharged_retry_burns_nothing_and_never_capitulates() {
+        // sweeps that never commit their re-command: every one offers the candidate, no
+        // retryDelivered() ever comes — the counter must stay untouched and the saga must NOT
+        // compensate, or sweeps that said nothing would announce a failure without one re-command
+        // ever sent. (Until 2026-11-28 the charge waited for the broker, and this was the dead
+        // broker's test; the charge commits with the re-command now, so it is the failed sweep's)
         UUID saga = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
         for (int sweep = 1; sweep <= 5; sweep++) {
             SweepResult swept =
                     store.sweepOverdue(T0.plusSeconds(120), 3, T0.plusSeconds(120L + sweep));
             assertEquals(List.of(new Retry(saga, "alice@example.com", null, null, 0, idOf("alice@example.com"))), swept.retries(),
-                    "sweep " + sweep + " still offers the SAME candidate — nothing was delivered");
+                    "sweep " + sweep + " still offers the SAME candidate — nothing was charged");
             assertEquals(List.of(), swept.compensated(),
-                    "no compensation may happen while no retry was ever delivered");
+                    "no compensation may happen while no retry was ever charged");
         }
     }
 
@@ -501,14 +496,14 @@ class JdbcSagaStoreTest {
     }
 
     @Test
-    void a_delivered_retry_stamps_the_callers_instant_on_the_saga() throws Exception {
+    void a_charged_retry_stamps_the_callers_instant_on_the_saga() throws Exception {
         // updated_at is the sweep's clock now, so it has to come from the SAME clock the cutoff
         // does — the caller's. Taking the database's CURRENT_TIMESTAMP instead would put the skew
         // between two clocks straight into the participant's budget
         UUID saga = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
         store.retryDelivered(saga, 0, T0.plusSeconds(130));
         assertEquals(T0.plusSeconds(130), updatedAtInDb(saga),
-                "the delivered re-command is activity on the case, stamped when the caller says");
+                "the charged re-command is activity on the case, stamped when the caller says");
     }
 
     private Instant updatedAtInDb(UUID saga) throws SQLException {
@@ -524,20 +519,20 @@ class JdbcSagaStoreTest {
     }
 
     @Test
-    void a_delivered_retry_is_not_counted_against_a_finished_saga() throws Exception {
+    void a_retry_is_not_charged_against_a_finished_saga() throws Exception {
         UUID saga = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
         store.complete(saga, T0);
-        // a late delivery report after completion must be a no-op — and must SAY so (false),
-        // because the loop's retries-delivered metric counts only what was actually charged
+        // a charge landing after completion must be a no-op — and must SAY so (false), because
+        // the sweep re-commands, and meters, only what was actually charged
         assertFalse(store.retryDelivered(saga, 0, T0.plusSeconds(5)),
                 "a no-op on a finished saga must not report a charge");
         assertEquals(0, retriesInDb(saga), "a finished saga's counter must stay untouched");
     }
 
     @Test
-    void a_delivery_report_for_an_unknown_saga_reports_no_charge() {
+    void a_charge_for_an_unknown_saga_reports_no_charge() {
         assertFalse(store.retryDelivered(UUID.randomUUID(), 0, T0),
-                "no saga, no charge — the metric must not count deliveries into the void");
+                "no saga, no charge — the metric must not count re-commands into the void");
     }
 
     private int retriesInDb(UUID saga) throws SQLException {
@@ -561,50 +556,28 @@ class JdbcSagaStoreTest {
     }
 
     @Test
-    void a_finished_saga_owes_its_outcome_until_marked_announced() {
-        UUID saga = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
-        store.confirm(idOf("alice@example.com"), null, "memes", Set.of("memes"), T0.plusSeconds(1));
-        List<PendingOutcome> pending = store.unannouncedOutcomes(T0.plusSeconds(60));
-        assertEquals(List.of(new PendingOutcome(saga, "alice@example.com", "COMPLETED", Set.of(), null, null, null, idOf("alice@example.com"))),
-                pending, "completing does NOT announce — the outbox owes the outcome");
-        store.markAnnounced(saga);
-        assertEquals(List.of(), store.unannouncedOutcomes(T0.plusSeconds(60)),
-                "the announced mark settles the debt");
-    }
-
-    @Test
-    void a_fresh_unannounced_outcome_is_not_republished_yet() {
-        store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
-        store.confirm(idOf("alice@example.com"), null, "memes", Set.of("memes"), T0.plusSeconds(50));
-        assertEquals(List.of(), store.unannouncedOutcomes(T0.plusSeconds(50)),
-                "the age guard keeps outcomes merely in flight from doubling");
-    }
-
-    @Test
-    void a_compensated_outcome_carries_the_partial_purge() {
-        UUID saga = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0);
-        store.confirm(idOf("alice@example.com"), null, "comments", THREE, T0);
-        store.sweepOverdue(T0.plusSeconds(120), NO_RETRIES, T0.plusSeconds(130));
-        assertEquals(Set.of("comments"),
-                store.unannouncedOutcomes(T0.plusSeconds(999)).get(0).confirmed());
-    }
-
-    @Test
-    void the_retention_window_deletes_finished_and_announced_sagas_with_their_confirmations() {
+    void the_retention_window_deletes_finished_sagas_with_their_confirmations() throws Exception {
         UUID old = store.start(UUID.randomUUID(), "old@example.com", idOf("old@example.com"), T0);
         store.confirm(idOf("old@example.com"), null, "memes", Set.of("memes"), T0.plusSeconds(1));
-        store.markAnnounced(old);
-        store.start(UUID.randomUUID(), "running@example.com", idOf("running@example.com"), T0);
-        UUID unannounced = store.start(UUID.randomUUID(), "owing@example.com", idOf("owing@example.com"), T0.plusSeconds(2));
-        store.complete(unannounced, T0.plusSeconds(3));
+        UUID running = store.start(UUID.randomUUID(), "running@example.com", idOf("running@example.com"), T0);
+        UUID recent = store.start(UUID.randomUUID(), "recent@example.com", idOf("recent@example.com"), T0.plusSeconds(2));
+        store.complete(recent, T0.plusSeconds(90));
 
+        // finished is enough: the announced mark this used to wait for is gone with the hand-made
+        // outbox, and its outcome left in the outbox row the finishing transaction wrote
         assertEquals(1, store.deleteFinishedBefore(T0.plusSeconds(60)),
-                "only old + finished + announced goes; " + unannounced + " still owes its outcome");
+                "only old + finished goes; " + running + " still runs and " + recent + " is too young");
         assertTrue(store.confirm(idOf("old@example.com"), old, "memes", Set.of("memes"), T0.plusSeconds(61))
                         .isEmpty(),
                 "the deleted saga is gone for confirmations too");
-        assertEquals(List.of(), store.unannouncedOutcomes(T0.plusSeconds(1)).stream()
-                        .filter(pending -> pending.email().equals("old@example.com")).toList(),
-                "no orphaned rows left behind");
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement orphans = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM offboarding_confirmations WHERE saga_id = ?")) {
+            orphans.setObject(1, old);
+            try (var rows = orphans.executeQuery()) {
+                rows.next();
+                assertEquals(0, rows.getInt(1), "no orphaned confirmations left behind");
+            }
+        }
     }
 }

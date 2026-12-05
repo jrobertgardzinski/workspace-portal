@@ -84,7 +84,7 @@ class DeletionRequestContractTest {
     @PactTestFor(pactMethod = "deletionRequested")
     void theFactOpensTheSagaAndCommandsThePurge(List<Message> messages) {
         RouterFixture fixture = router();
-        List<EventsRouter.Outgoing> out =
+        List<SagaMessage> out =
                 fixture.router.handle(Source.SECURITY, messages.get(0).contentsAsString());
         assertEquals(1, out.size());
         assertEquals(Destination.PARTICIPANTS, out.get(0).destination());
@@ -99,7 +99,7 @@ class DeletionRequestContractTest {
     @PactTestFor(pactMethod = "deletionRequestedWithPolicy")
     void theLeaversChoicesRideTheCommand(List<Message> messages) {
         RouterFixture fixture = router();
-        List<EventsRouter.Outgoing> out =
+        List<SagaMessage> out =
                 fixture.router.handle(Source.SECURITY, messages.get(0).contentsAsString());
         assertEquals(1, out.size());
         assertTrue(out.get(0).payload().contains("\"policy\""), "the choices must be ferried");

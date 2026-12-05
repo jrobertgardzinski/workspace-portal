@@ -44,34 +44,55 @@ scenarios used to import the switchboard from the transport package, so the spec
 could not be read without reading Kafka. A package cannot prevent that; a missing dependency can.
 
 - **offboarding-domain** — the saga's data (`Opening`, `Recorded`, `Retry`, `Compensated`,
-  `SweepResult`, `PendingOutcome`), the facts this service states about itself (`Observation`) and
-  the `SagaStore` port the saga is persisted through, with its fake and its contract test beside
-  it. No transport, no framework.
+  `SweepResult`), the facts this service states about itself (`Observation`) and the `SagaStore`
+  port the saga is persisted through, with its fake and its contract test beside it. No transport,
+  no framework.
 - **offboarding-usecase** — the use cases, one per door into the process manager:
-  `BeginOffboarding`, `RecordConfirmation`, `SweepOverdue`, working over that port.
+  `BeginOffboarding`, `RecordConfirmation`, `SweepOverdue`, working over that port; and
+  `SagaAnnouncer`, the port everything the saga SAYS goes through, in its own words — mark, erase,
+  restore; purged, purge failed. No topic and no JSON in it.
 - **offboarding-orchestration** — one scenario per door, each an `AllOrNothing` the kernel's
   `OrchestrationRunner` runs in one transaction: `OpenOffboarding`, `RecordPurgeConfirmation`,
-  `SweepOverdueSagas`. Each reads its message through suppliers and answers with a named result
-  (`PurgeCommanded`, `Stray`, `Unplaceable`…). `ScenarioRulesTest` holds the layer's rules.
+  `SweepOverdueSagas`. Each reads its message through suppliers, says what the case says through
+  `SagaAnnouncer` INSIDE that transaction (a retry is charged with the re-command it pays for), and
+  answers with a named result (`PurgeCommanded`, `Stray`, `Unplaceable`…). `ScenarioRulesTest`
+  holds the layer's rules.
 - **offboarding-application** — the orchestrator: `EventsRouter`, the switchboard that hands each
-  message to its scenario through the runner and turns the answer into what to send, talking in
-  `Source` and `Destination` and knowing no transport at all. It sees the use cases in its tests
-  only, so it cannot call one past the runner. The Gherkin scenarios and every contract with a
-  neighbour live here, because this is the layer that owns the conversation.
+  message to its scenario through the runner and says in the log what the case did, talking in
+  `Source` and knowing no transport at all; and `SagaMessages`, which spells each sentence of the
+  port on the wire (`SagaMessage`: id, type, `Destination`, key, payload) for every adapter of it
+  alike. It sees the use cases in its tests only, so it cannot call one past the runner. The Gherkin
+  scenarios and every contract with a neighbour live here, because this is the layer that owns the
+  conversation; the tests' own adapter of the port (`RenderingAnnouncer`, in the test-jar
+  portal-specs uses too) spells through the same `SagaMessages`.
 - **offboarding-infrastructure** — the deployable, and everything with the outside in it:
-  `KafkaLoop` (consume, route, publish with the correlation-id header, commit), `SagaTopics`
-  (the only class that knows a topic name — swapping it for an in-memory bus is what "the same
-  saga in a monolith" means in practice), `JdbcSagaStore`
-  (Postgres / H2-PG-mode, Flyway; confirmations are ROWS, never per-participant columns),
-  `/health` + `/metrics` over HTTP, and `Main` — the composition root that decides which adapter
-  each port gets, and the one transaction engine (`JdbcTransactions` from the kernel: Helidon SE
-  brings none), whose data source the store is handed so it joins the scenario's transaction. It keeps the artifact name `microservice-offboarding.jar`, so the Dockerfile,
-  the compose build and the CI boot smoke only had to learn one new path.
+  `KafkaLoop` (consume, route, commit; tick the sweeper; run the outbox relay), `SagaOutbox` (the
+  kernel's `transactional-outbox`: `OutboxSagaAnnouncer` appends each sentence as a row on the
+  scenario's own connection, `AfterCommit` hands it to the producer only once that transaction
+  committed, `KafkaDispatch` sends it with the correlation-id header, and the kernel's republisher
+  re-sends whatever a first attempt missed), `SagaTopics` (the only class that knows a topic name —
+  swapping it for an in-memory bus is what "the same saga in a monolith" means in practice),
+  `JdbcSagaStore` (Postgres / H2-PG-mode, Flyway; confirmations are ROWS, never per-participant
+  columns), `/health` + `/metrics` over HTTP, and `Main` — the composition root that decides which
+  adapter each port gets, and the one transaction engine (`JdbcTransactions` from the kernel:
+  Helidon SE brings none), whose data source the store and the outbox are handed so they join the
+  scenario's transaction. It keeps the artifact name `microservice-offboarding.jar`, so the
+  Dockerfile, the compose build and the CI boot smoke only had to learn one new path.
+
+**What the service promises lives in `application` or below; `infrastructure` only decides how it
+is delivered** (the owner's rule, 2026-11-28). The transaction, the outbox row, the idempotence and
+what happens after a failure are decided by the scenarios; infrastructure picks the Kafka, the
+topics and the relay. Until that day the delivery promise was a hand-made outbox in `KafkaLoop` —
+send after the commit, mark the saga `outcome_announced` once the broker had the outcome, charge a
+retry once its re-command landed, and let the sweeper re-send whatever never got the mark — and the
+estate's simulation (portal-specs `ClosureEstate`), which runs everything below infrastructure, had
+to copy it by hand. It now runs the same port over the test kit's `InMemoryOutbox`.
 
 Idempotence is the law (workspace ADR 0006, enforced by the generic `IdempotentCommandsTest`):
 a replayed deletion fact finds its saga by the fact's `id` even after completion; a duplicate
 confirmation is a no-op; the STARTED→COMPLETED update is a once-latch, so completion is announced
-by exactly one delivery.
+by exactly one delivery — written to the outbox in that delivery's own transaction, and redelivered
+by the relay, if at all, byte for byte under the same id.
 
 ## Always-on by choice, scale-to-zero-ready by design
 
@@ -114,12 +135,14 @@ is refused by name, see `ProfileGuard`), `OFFBOARDING_PORT` (8094),
 (absent = in-memory H2).
 
 **The saga's clocks are not among them, deliberately.** The purge timeout, the retry count, the
-outcome-republish window, the retention and the two stall tolerances used to be environment
+retention and the two stall tolerances used to be environment
 variables with ranges and a boot-time refusal, and no deployment in the estate ever set one. The
 first two may not be dials at all: they are half of a contract with security (its safety net must
 outlast `timeout x (retries + 1)`, see `SagaTimingContractTest`), and a number you cannot change
 without re-deriving somebody else's is not configuration. Changing any of them means a new image,
-which this service is built to survive — see the section below.
+which this service is built to survive — see the section below. The outbox relay's dials are the
+kernel library's defaults, the ones memes and comments run (a row unconfirmed for 60s is re-sent,
+a delivered one is kept 24h), for the same reason.
 
 ## Documentation
 

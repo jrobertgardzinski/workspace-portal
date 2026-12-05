@@ -4,9 +4,10 @@ Feature: The SWEEP — silence has a deadline
   silent past the deadline, the SWEEP re-sends the PURGE command; when every retry
   is exhausted, the portal gives up honestly — it commands the RESTORE (the
   compensation that makes the apology true), and only then announces the failure,
-  naming who had already purged. The SWEEP is also the safety net for the portal's
-  own promises: an OUTCOME that never left is announced at the next round, and one
-  that reached security is never announced twice.
+  naming who had already purged. What the SWEEP decides it says in the same breath:
+  the re-sent command, the RESTORE and the OUTCOME are written with the decision
+  itself, so none of them can be lost after it or said for a decision undone. And a
+  settled case is never announced twice.
 
   Rule: Silence past the deadline retries the PURGE command before giving up
 
@@ -42,17 +43,6 @@ Feature: The SWEEP — silence has a deadline
       Then the portal commands the RESTORE of the content of alice@example.com
       And the RESTORE is commanded before the OUTCOME is announced
       And the portal announces the PURGE for alice@example.com failed
-
-  Rule: An OUTCOME the portal failed to announce is announced at the next SWEEP
-
-    Example:
-      Given security announced that alice@example.com requested deletion
-      And memes confirmed its PURGE for alice@example.com
-      And comments confirmed its PURGE for alice@example.com
-      And collections confirmed its PURGE for alice@example.com
-      But the announcement never left the portal
-      When the next SWEEP comes around
-      Then the portal announces the content of alice@example.com purged
 
   Rule: An OUTCOME that reached security is not announced twice
 

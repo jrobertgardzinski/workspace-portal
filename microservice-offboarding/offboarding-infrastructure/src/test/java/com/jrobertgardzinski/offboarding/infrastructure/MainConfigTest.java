@@ -105,7 +105,7 @@ class MainConfigTest {
                 .plus(KafkaLoop.PROBE_TIMEOUT)               // the /health honesty probe
                 .plus(KafkaLoop.POLL_TIMEOUT)                // poll()
                 .plus(Database.WORST_BLOCK)                  // the saga store, via router.handle
-                .plus(KafkaLoop.DELIVERY_TIMEOUT)            // producer.flush()
+                .plus(KafkaLoop.MAX_BLOCK)                   // the first attempt's send(), on metadata
                 .plus(KafkaLoop.API_TIMEOUT)                 // commitSync()
                 .plus(KafkaLoop.MAX_BACKOFF);                // pause() before the retry
         assertEquals(worstIteration, Main.CONSUMER_WORST_ITERATION,
@@ -122,10 +122,10 @@ class MainConfigTest {
         // and the absolute values, spelled out: a silent drift in any constant above (or in the
         // margin) has to break the build with the new number visible, not slide through
         assertEquals(Duration.ofSeconds(146), Main.CONSUMER_WORST_ITERATION,
-                "20 (committed) + 5 (probe) + 1 (poll) + 40 (database) + 30 (flush)"
+                "20 (committed) + 5 (probe) + 1 (poll) + 40 (database) + 30 (first send)"
                         + " + 20 (commit) + 30 (backoff)");
         assertEquals(Duration.ofSeconds(115), Main.SWEEPER_WORST_ITERATION,
-                "15 (sweep interval) + 40 (database) + 30 (flush) + 30 (backoff)");
+                "15 (sweep interval) + 40 (database) + 30 (first send) + 30 (backoff)");
         assertEquals(Duration.ofSeconds(183), Main.ALIVE_STALL_FLOOR, "146s + 25% margin");
     }
 

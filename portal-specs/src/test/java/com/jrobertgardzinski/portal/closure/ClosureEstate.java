@@ -41,6 +41,9 @@ import com.jrobertgardzinski.memes.system.RestoreUserContent;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.application.Destination;
 import com.jrobertgardzinski.offboarding.application.EventsRouter;
+import com.jrobertgardzinski.offboarding.application.RenderingAnnouncer;
+import com.jrobertgardzinski.offboarding.application.SagaMessage;
+import com.jrobertgardzinski.offboarding.application.SagaMessages;
 import com.jrobertgardzinski.offboarding.application.Source;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
@@ -48,6 +51,7 @@ import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
 import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.test.AnyBroker;
 import com.jrobertgardzinski.orchestration.test.Broker;
@@ -66,7 +70,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -88,10 +91,13 @@ import static org.mockito.Mockito.mock;
  *
  * <p>A part's word to another leaves the way it leaves in production:
  * <ul>
- *   <li>the router's, after the scenario that produced it committed, straight to the broker, with
- *       the saga marked announced once the broker has it ({@code KafkaLoop#settleDeliveries});</li>
- *   <li>memes' and comments' through an outbox in their own database, so a confirmation or an
- *       announcement leaves only if the work it speaks of committed;</li>
+ *   <li>the coordinator's, memes' and comments' through an outbox in their own database, so a
+ *       command, a confirmation or a verdict leaves only if the work it speaks of committed. The
+ *       coordinator's is the real one's port ({@code SagaAnnouncer}), spelt by the real
+ *       {@link SagaMessages}, so nothing here copies what the deployed loop does — until
+ *       2026-11-28 this class did: it published after {@code handle} and marked the saga
+ *       announced, as {@code KafkaLoop#settleDeliveries} did, because that promise lived in the one
+ *       layer this simulation cannot run;</li>
  *   <li>collections' from its consumer once the work is done, since it has no outbox and no
  *       transaction ({@code PurgeCommandsConsumer}).</li>
  * </ul>
@@ -188,14 +194,19 @@ final class ClosureEstate {
         this.estate = estate;
         this.broker = AnyBroker.guaranteeing(delivery, order, Copy::partition);
 
-        // ---- offboarding: the router over its scenarios, each in a transaction of its database
-        sagas = new FakeSagaStore(estate.database(OFFBOARDING));
+        // ---- offboarding: the router over its scenarios, each in a transaction of its database,
+        // each saying what it says through the port, into an outbox in that same database
+        FakeTransactions offboardingDatabase = estate.database(OFFBOARDING);
+        sagas = new FakeSagaStore(offboardingDatabase);
+        InMemoryOutbox<Post> offboardingOutbox = new InMemoryOutbox<>(offboardingDatabase, topics);
+        SagaAnnouncer announcer = new RenderingAnnouncer(new SagaMessages(MAPPER),
+                said -> offboardingOutbox.append(postOf(said)));
         Set<String> participants = Set.of(MEMES, COMMENTS, COLLECTIONS);
         router = new EventsRouter(
-                new OpenOffboarding(new BeginOffboarding(sagas, participants), CLOCK),
-                new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), CLOCK),
-                new SweepOverdueSagas(new SweepOverdue(sagas, PURGE_TIMEOUT), CLOCK),
-                estate.runner(OFFBOARDING), MAPPER, CLOCK);
+                new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, CLOCK),
+                new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, CLOCK),
+                new SweepOverdueSagas(new SweepOverdue(sagas, PURGE_TIMEOUT), announcer, CLOCK),
+                estate.runner(OFFBOARDING), MAPPER);
         // which arrival is whose is the adapter's to say, by topic, as SagaTopics#senderOf does
         consume(OFFBOARDING, SECURITY_EVENTS, post -> offboardingHears(Source.SECURITY, post));
         consume(OFFBOARDING, MEMES_EVENTS, post -> offboardingHears(Source.participant(MEMES), post));
@@ -350,18 +361,18 @@ final class ClosureEstate {
     }
 
     /**
-     * The orchestrator's loop: the scenario commits inside {@code handle}, the records go to the
-     * broker after it, and an outcome's saga is marked announced once the broker has it. Nothing
-     * here can fail to send, so handing it over IS the proof {@code settleDeliveries} waits for.
+     * The orchestrator's loop, which is all it is now: the record goes to its scenario, and the
+     * scenario's transaction — opened in offboarding's database — commits the saga and what the
+     * case said, which the outbox then hands to the broker.
      */
     private void offboardingHears(Source source, Post post) {
-        List<EventsRouter.Outgoing> outgoing = router.handle(source, post.json());
-        for (EventsRouter.Outgoing out : outgoing) {
-            String topic = out.destination() == Destination.PARTICIPANTS ? CONTENT_COMMANDS : OFFBOARDING_EVENTS;
-            topics.enqueue(new Post(topic, out.key(), out.payload()));
-        }
-        outgoing.stream().map(EventsRouter.Outgoing::announcesSaga).filter(Objects::nonNull)
-                .forEach(sagas::markAnnounced);
+        router.handle(source, post.json());
+    }
+
+    /** Where an audience lives on the deployed estate — {@code SagaTopics#topicFor}. */
+    private static Post postOf(SagaMessage said) {
+        String topic = said.destination() == Destination.PARTICIPANTS ? CONTENT_COMMANDS : OFFBOARDING_EVENTS;
+        return new Post(topic, said.key(), said.payload());
     }
 
     /**

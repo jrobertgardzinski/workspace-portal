@@ -2,6 +2,7 @@ package com.jrobertgardzinski.offboarding.orchestration;
 
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 
 import java.time.Clock;
@@ -14,16 +15,20 @@ import java.util.function.Supplier;
 
 /**
  * A participant says it has marked a person's content: write it down, and when it was the last
- * one the case waited for, the case is complete.
+ * one the case waited for, the case is complete — and in the same transaction the participants
+ * are commanded to erase, and identity is told the portal is clean. The closure goes first: it is
+ * the irreversible act, and the verdict is what lets identity delete the account.
  */
 public final class RecordPurgeConfirmation
         extends AllOrNothing<RecordPurgeConfirmation.Input, RecordPurgeConfirmation.Result> {
 
     private final RecordConfirmation confirm;
+    private final SagaAnnouncer announcer;
     private final Clock clock;
 
-    public RecordPurgeConfirmation(RecordConfirmation confirm, Clock clock) {
+    public RecordPurgeConfirmation(RecordConfirmation confirm, SagaAnnouncer announcer, Clock clock) {
         this.confirm = confirm;
+        this.announcer = announcer;
         this.clock = clock;
     }
 
@@ -36,7 +41,7 @@ public final class RecordPurgeConfirmation
 
     public sealed interface Result {
 
-        /** Every participant has marked: the case is complete, and the erasure may be commanded. */
+        /** Every participant has marked: the case is complete, the erasure commanded and the verdict said. */
         record Completed(UUID userId, Recorded recorded) implements Result {
         }
 
@@ -66,9 +71,16 @@ public final class RecordPurgeConfirmation
         if (landed.isEmpty()) {
             return new Result.Stray(userId);
         }
-        return landed.get().completedSaga()
-                ? new Result.Completed(userId, landed.get())
-                : new Result.StillWaiting(userId);
+        Recorded recorded = landed.get();
+        if (!recorded.completedSaga()) {
+            return new Result.StillWaiting(userId);
+        }
+        // the verdict still names the account to identity, by the address it knows it under
+        announcer.commandErase(recorded.sagaId(), recorded.userId(), recorded.policy(),
+                recorded.initiatedBy());
+        announcer.announcePurged(recorded.sagaId(), recorded.userId(), recorded.email(),
+                recorded.securitySagaId());
+        return new Result.Completed(userId, recorded);
     }
 
     private static <T> T read(Supplier<T> candidate, List<String> refusals) {

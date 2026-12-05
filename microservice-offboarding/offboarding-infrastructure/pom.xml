@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- Everything with the outside in it: the Kafka loop, the JDBC store and its migrations, the
-         probes, the metrics exporter, and Main — the composition root that decides which adapter
-         each port gets.
+         outbox the saga speaks through and its relay, the probes, the metrics exporter, and Main —
+         the composition root that decides which adapter each port gets.
 
          This is the deployable: it keeps the old artifact name, so the Dockerfile, the compose
          build and the CI boot smoke still find microservice-offboarding.jar (under this module's
@@ -27,6 +27,15 @@
             <!-- the Transactions port on plain JDBC: Helidon SE brings no transaction engine -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>infrastructure-jdbc-transactions</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <!-- the kernel's framework-free outbox: what the saga says is a row written in the
+                 scenario's own transaction, and its relay (a first attempt after the commit, and
+                 a republisher behind it) is what gets the row to Kafka. The same library memes and
+                 comments publish through, so the three services keep one delivery promise -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>transactional-outbox</artifactId>
             <version>1.0.0-SNAPSHOT</version>
         </dependency>
         <dependency>

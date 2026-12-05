@@ -24,6 +24,9 @@ import com.jrobertgardzinski.portal.world.FakeComments;
 import com.jrobertgardzinski.portal.world.FakeMemes;
 import com.jrobertgardzinski.offboarding.application.Destination;
 import com.jrobertgardzinski.offboarding.application.EventsRouter;
+import com.jrobertgardzinski.offboarding.application.RenderingAnnouncer;
+import com.jrobertgardzinski.offboarding.application.SagaMessage;
+import com.jrobertgardzinski.offboarding.application.SagaMessages;
 import com.jrobertgardzinski.offboarding.application.Source;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
@@ -31,12 +34,10 @@ import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -94,31 +95,23 @@ public final class ClosureInOneProcess {
 
     /**
      * The lanes whose consumer does its work inside a transaction that could fail — the only
-     * records a runner may sensibly stage a rollback for.
+     * records a runner may sensibly stage a rollback for — and, since every such consumer in the
+     * estate writes its records to an OUTBOX TABLE inside that transaction, the only records a
+     * death after the commit can strand for the relay.
      *
-     * <p>Three of the six consumers, and the three the estate makes atomic: the two participants
-     * that owe the orchestrator a confirmation ({@code AtomicClosureParticipant}), and the
+     * <p>Four of the six consumers: the two participants that owe the orchestrator a confirmation
+     * ({@code AtomicClosureParticipant}, through {@code SpringOutbox} and a republisher), the
      * cascade's comments hop, which deletes a thread and announces what it deleted in one unit of
-     * work. Collections is deliberately absent on both protocols — it has no outbox to write into
-     * and so no transaction to share — and so is the orchestrator: its own store is not part of the
-     * world a snapshot puts back, which makes ITS transaction a boundary of this layer rather than
-     * something staged badly.
-     */
-    /**
-     * Of those, the ones whose records are written to an OUTBOX TABLE inside the transaction — the
-     * three participant consumers, which publish through `SpringOutbox` and a republisher.
+     * work, and the orchestrator, whose scenarios say their words through the kernel's outbox.
+     * Collections is deliberately absent on both protocols — it has no outbox to write into and so
+     * no transaction to share.
      *
-     * <p>The orchestrator is transactional and not here: its loop and its sweeper send straight to
-     * the broker and mark the saga once the send is proven, so a death before the send loses the
-     * records and the next sweep re-issues them. Modelling those as relayable outbox rows staged a
-     * failure the deployed loop cannot have — and produced a law break to match.
+     * <p>Until 2026-11-28 the orchestrator was transactional WITHOUT an outbox, and a second
+     * predicate kept the two kinds apart: its loop and its sweeper sent straight to the broker and
+     * marked the saga once the send was proven, so a death before the send LOST the records, and
+     * the next sweep re-issued them. Modelling those as relayable rows then staged a failure the
+     * deployed loop could not have. It is the failure it has now, so the two predicates became one.
      */
-    public static final Predicate<Wire.Lane> THROUGH_AN_OUTBOX = lane ->
-            (CONTENT_COMMANDS.equals(lane.topic())
-                    && (MEMES.equals(lane.group()) || COMMENTS.equals(lane.group())))
-                    || (DeletionInOneProcess.MEMES_EVENTS.equals(lane.topic())
-                    && DeletionInOneProcess.COMMENTS.equals(lane.group()));
-
     public static final Predicate<Wire.Lane> TRANSACTIONAL = lane ->
             (CONTENT_COMMANDS.equals(lane.topic())
                     && (MEMES.equals(lane.group()) || COMMENTS.equals(lane.group())))
@@ -203,10 +196,13 @@ public final class ClosureInOneProcess {
         // the saga table is this world's row too, and a rollback has to put it back
         world.alsoRestoring(this::sagaRowsNow);
         Set<String> participants = Set.of(MEMES, COMMENTS, COLLECTIONS);
+        // what the case says goes through the real port, spelt by the real SagaMessages, into this
+        // world's outbox: the unit of work it is said in decides whether it ever leaves
         router = Routers.over(
                 new BeginOffboarding(sagas, participants),
                 new RecordConfirmation(sagas, participants),
                 new SweepOverdue(sagas, PURGE_TIMEOUT),
+                new RenderingAnnouncer(new SagaMessages(mapper), this::said, this::markStillWaiting),
                 mapper, world.clock());
 
         memesParticipant = world.memesClosure(outboxOf(MEMES), cascade.memeEvents());
@@ -245,10 +241,10 @@ public final class ClosureInOneProcess {
             wire.enqueue(new Wire.Lane(SECURITY_EVENTS, email, ORCHESTRATOR),
                     "a closure of " + email + " is announced",
                     () -> world.unitsOfWork().run(
-                            () -> enqueue(router.handle(Source.SECURITY, fact))));
+                            () -> router.handle(Source.SECURITY, fact)));
             return;
         }
-        world.unitsOfWork().run(() -> enqueue(router.handle(Source.SECURITY, fact)));
+        world.unitsOfWork().run(() -> router.handle(Source.SECURITY, fact));
     }
 
     /** The requests after this one arrive as records on their own lane — see the field's javadoc. */
@@ -256,7 +252,7 @@ public final class ClosureInOneProcess {
         requestsAreRecords = true;
     }
 
-    /** Each delivered re-command buys the silent part another timeout; spend the budget, then the one that gives up. */
+    /** Each charged re-command buys the silent part another timeout; spend the budget, then the one that gives up. */
     void givesUpWaiting() {
         for (int attempt = 0; attempt <= SweepOverdue.DEFAULT_MAX_RETRIES; attempt++) {
             waitsAndAsksAgain();
@@ -283,15 +279,10 @@ public final class ClosureInOneProcess {
         // the clock moves whatever happens next: a transaction that does not commit does not give
         // the time back, and the next tick finds the same cases overdue
         world.windForward(PURGE_TIMEOUT.plusSeconds(1));
-        Instant now = world.clock().instant();
         // the sweeper's own unit of work: what it selects, the retries it charges and the records it
-        // produces are one transaction, exactly as the participants' work and word are
-        world.unitsOfWork().run(() -> {
-            List<EventsRouter.Outgoing> swept = router.sweepOverdue();
-            swept.stream().map(EventsRouter.Outgoing::countsRetryFor).filter(Objects::nonNull)
-                    .forEach(charge -> sagas.retryDelivered(charge.sagaId(), charge.retriesSoFar(), now));
-            enqueue(swept);
-        });
+        // produces are one transaction, exactly as the participants' work and word are — and the
+        // scenario charges its own retries now, in that transaction, where this used to do it
+        world.unitsOfWork().run(router::sweepOverdue);
     }
 
     /** The part comes back — a restarted consumer, which is how a silence ends in production. */
@@ -314,45 +305,45 @@ public final class ClosureInOneProcess {
     }
 
     /**
-     * One outgoing record becomes one step per consumer group. A command has three — production
-     * runs the three participants in three groups and orders them against each other in no way at
-     * all — and a verdict has one, security's.
+     * One sentence of the saga becomes one step per consumer group. A command has three —
+     * production runs the three participants in three groups and orders them against each other in
+     * no way at all — and a verdict has one, security's. Each is an outbox row of the unit of work
+     * it is said in ({@link UnitsOfWork#onCommit}), so it leaves when that commits, waits for the
+     * relay when the process dies after the commit, and never leaves a unit that rolled back.
+     *
+     * <p>Until 2026-11-28 the router answered with these records after its scenario, this method
+     * took them, and the verdict's saga was marked announced at the moment it was SENT — copying
+     * {@code KafkaLoop#settleDeliveries}, because the deployed loop kept that promise and the sweeper
+     * re-published whatever never got the mark. The scenarios say their words inside their
+     * transaction now, through the port, and there is no mark to copy.
      */
-    private void enqueue(List<EventsRouter.Outgoing> messages) {
-        for (EventsRouter.Outgoing message : messages) {
-            // the outbox's second half, which this bus did not have until the races next door
-            // swept a finished saga and watched it announce its verdict a fifth time. The deployed
-            // loop marks a saga announced once its events are PROVEN at the broker
-            // (KafkaLoop#settleDeliveries) and the sweeper re-publishes whatever never got the
-            // mark; nothing here can fail to send, so publishing IS the proof. Without this the
-            // sweeper is a machine for re-announcing verdicts, and no spec noticed because no
-            // spec had ever swept a saga that was already finished.
-            if (message.destination() == Destination.SECURITY) {
-                JsonNode verdict = read(message.payload());
-                String label = "verdict " + verdict.path(ClosureMessages.Field.TYPE).asText();
-                world.unitsOfWork().onCommit(label, () -> {
-                    // marked when the record is SENT and not when it is produced, because
-                    // KafkaLoop marks a saga announced once the broker has proven the send and
-                    // the sweeper re-publishes whatever never got the mark. Marking at produce
-                    // time would make a verdict lost between the commit and the send look
-                    // announced, and nothing would ever say it
-                    if (message.announcesSaga() != null) {
-                        sagas.markAnnounced(message.announcesSaga());
-                    }
-                    wire.enqueue(new Wire.Lane(OFFBOARDING_EVENTS, message.key(), SECURITY), label,
-                            () -> toSecurity.add(verdict));
-                });
-                continue;
-            }
-            JsonNode command = read(message.payload());
-            String type = command.path(ClosureMessages.Field.TYPE).asText();
-            for (String participant : List.of(MEMES, COMMENTS, COLLECTIONS)) {
-                String label = type + " → " + participant;
-                world.unitsOfWork().onCommit(label, () -> wire.enqueue(
-                        new Wire.Lane(CONTENT_COMMANDS, message.key(), participant), label,
-                        () -> commandReaches(participant, command)));
-            }
+    private void said(SagaMessage message) {
+        if (message.destination() == Destination.SECURITY) {
+            JsonNode verdict = read(message.payload());
+            String label = "verdict " + verdict.path(ClosureMessages.Field.TYPE).asText();
+            world.unitsOfWork().onCommit(label, () -> wire.enqueue(
+                    new Wire.Lane(OFFBOARDING_EVENTS, message.key(), SECURITY), label,
+                    () -> toSecurity.add(verdict)));
+            return;
         }
+        JsonNode command = read(message.payload());
+        String type = command.path(ClosureMessages.Field.TYPE).asText();
+        for (String participant : List.of(MEMES, COMMENTS, COLLECTIONS)) {
+            String label = type + " → " + participant;
+            world.unitsOfWork().onCommit(label, message.key(), () -> wire.enqueue(
+                    new Wire.Lane(CONTENT_COMMANDS, message.key(), participant), label,
+                    () -> commandReaches(participant, command)));
+        }
+    }
+
+    /**
+     * What the deployed adapter answers with an unpublished row: a mark of this case, under the
+     * key the saga sends it with, still sits in this world's outbox — written by the unit of work
+     * now running, or left there by a process that died after its commit.
+     */
+    private boolean markStillWaiting(UUID sagaId, UUID userId) {
+        return world.unitsOfWork().holdsUnsent(SagaMessages.keyOf(sagaId, userId),
+                what -> what.startsWith(SagaMessages.MARK_COMMAND + " "));
     }
 
     /**
@@ -411,7 +402,7 @@ public final class ClosureInOneProcess {
                 // the orchestrator's own unit of work: the saga row it advances and the commands
                 // and verdicts it produces are one transaction, as SagaOutbox makes them
                 () -> world.unitsOfWork().run(
-                        () -> enqueue(router.handle(Source.participant(participant), confirmation))));
+                        () -> router.handle(Source.participant(participant), confirmation)));
     }
 
     /** Built from the same record the deployed participants read, so this transport cannot carry a different message. */
@@ -543,17 +534,6 @@ public final class ClosureInOneProcess {
                     .toList().forEach(sagas::forget);
             then.forEach(sagas::putBack);
         };
-    }
-
-    /**
-     * Cases the orchestrator has finished and not recorded as announced — its OWN query, the one
-     * {@code sweepOverdue} uses to decide what to publish again.
-     */
-    public List<String> waitingToBeAnnounced() {
-        return sagas.unannouncedOutcomes(world.clock().instant().plusSeconds(1)).stream()
-                .map(pending -> pending.state() + " " + pending.sagaId())
-                .sorted()
-                .toList();
     }
 
     /** The world both protocols act on. */

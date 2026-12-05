@@ -25,7 +25,7 @@ class EventsRouterPoisonPillTest {
     @Test
     void a_fact_without_an_id_drops_without_a_saga() {
         RouterFixture fixture = router();
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.SECURITY,
+        List<SagaMessage> out = fixture.router.handle(Source.SECURITY,
                 "{\"type\":\"ACCOUNT_DELETION_REQUESTED\",\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
         assertEquals(List.of(), out, "no command may go out for an unreplayable fact");
         assertEquals(List.of(), fixture.store.all(), "and no saga may open");
@@ -34,7 +34,7 @@ class EventsRouterPoisonPillTest {
     @Test
     void a_fact_with_a_mangled_id_drops_without_a_saga() {
         RouterFixture fixture = router();
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.SECURITY,
+        List<SagaMessage> out = fixture.router.handle(Source.SECURITY,
                 "{\"id\":\"definitely-not-a-uuid\",\"type\":\"ACCOUNT_DELETION_REQUESTED\","
                         + "\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
         assertEquals(List.of(), out);
@@ -44,7 +44,7 @@ class EventsRouterPoisonPillTest {
     @Test
     void a_fact_without_an_email_drops_without_a_saga() {
         RouterFixture fixture = router();
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.SECURITY,
+        List<SagaMessage> out = fixture.router.handle(Source.SECURITY,
                 "{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"ACCOUNT_DELETION_REQUESTED\",\"version\":1}");
         assertEquals(List.of(), out);
         assertEquals(List.of(), fixture.store.all());
@@ -53,7 +53,7 @@ class EventsRouterPoisonPillTest {
     @Test
     void a_confirmation_without_a_user_id_drops_and_confirms_nothing() {
         RouterFixture fixture = router().withRunningSagaFor("leaver@example.com");
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.participant("memes"),
+        List<SagaMessage> out = fixture.router.handle(Source.participant("memes"),
                 "{\"type\":\"USER_CONTENT_PURGED\",\"version\":1}");
         assertEquals(List.of(), out);
         assertEquals(List.of(), List.copyOf(fixture.store.all().get(0).confirmed),
@@ -74,7 +74,7 @@ class EventsRouterPoisonPillTest {
         // back to the email lookup would let a mangled echo of a CLOSED case land on a newer saga
         // for the same account — the very hole the precise address exists to close
         RouterFixture fixture = router().withRunningSagaFor("leaver@example.com");
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.participant("memes"),
+        List<SagaMessage> out = fixture.router.handle(Source.participant("memes"),
                 "{\"type\":\"USER_CONTENT_PURGED\",\"sagaId\":\"garbage\","
                         + "\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
         assertEquals(List.of(), out);
@@ -88,7 +88,7 @@ class EventsRouterPoisonPillTest {
         // echo, not an old producer that never learned the field. It must drop like the garbage
         // spelling above; degrading it to the email lookup would reopen the same back door
         RouterFixture fixture = router().withRunningSagaFor("leaver@example.com");
-        List<EventsRouter.Outgoing> out = fixture.router.handle(Source.participant("memes"),
+        List<SagaMessage> out = fixture.router.handle(Source.participant("memes"),
                 "{\"type\":\"USER_CONTENT_PURGED\",\"sagaId\":null,"
                         + "\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
         assertEquals(List.of(), out);

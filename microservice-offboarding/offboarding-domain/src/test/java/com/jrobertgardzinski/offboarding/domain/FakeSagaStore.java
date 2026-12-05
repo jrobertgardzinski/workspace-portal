@@ -44,8 +44,6 @@ public class FakeSagaStore implements SagaStore {
         public final Instant createdAt;
         public final Instant updatedAt;
         public final Set<String> confirmed;
-        /** The mini-outbox flag: set only after the outcome demonstrably reached the broker. */
-        public final boolean announced;
         public final int retries;
         /** The leaver's choices as stored at start — verbatim JSON, or null (see V3). A joining
          *  fact may still drop them: an ADMIN's case that the account's own owner then asks for
@@ -61,7 +59,7 @@ public class FakeSagaStore implements SagaStore {
         public final UUID userId;
 
         private Saga(UUID id, UUID factId, String email, String state, Instant createdAt,
-                     Instant updatedAt, Set<String> confirmed, boolean announced, int retries,
+                     Instant updatedAt, Set<String> confirmed, int retries,
                      String policy, UUID securitySagaId, Set<String> requiredParticipants,
                      String initiatedBy, UUID userId) {
             this.id = id;
@@ -71,7 +69,6 @@ public class FakeSagaStore implements SagaStore {
             this.createdAt = createdAt;
             this.updatedAt = updatedAt;
             this.confirmed = Set.copyOf(confirmed);
-            this.announced = announced;
             this.retries = retries;
             this.policy = policy;
             this.securitySagaId = securitySagaId;
@@ -81,22 +78,22 @@ public class FakeSagaStore implements SagaStore {
             this.userId = userId;
         }
 
-        /** A case just opened: STARTED, nobody confirmed, nothing announced, no retry charged. */
+        /** A case just opened: STARTED, nobody confirmed, no retry charged. */
         static Saga opened(UUID id, UUID factId, String email, String policy, UUID securitySagaId,
                            Set<String> requiredParticipants, Instant createdAt, String initiatedBy,
                            UUID userId) {
-            return new Saga(id, factId, email, "STARTED", createdAt, createdAt, Set.of(), false, 0,
+            return new Saga(id, factId, email, "STARTED", createdAt, createdAt, Set.of(), 0,
                     policy, securitySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         private Saga handedTo(UUID newSecuritySagaId) {
-            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, announced,
+            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed,
                     retries, policy, newSecuritySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         /** The owner's own request: the case is theirs now, and an administrator's conditions go. */
         private Saga adoptedByItsOwner() {
-            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, announced,
+            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed,
                     retries, null, securitySagaId, requiredParticipants, ClosureInitiator.SELF.wire(),
                     userId);
         }
@@ -104,23 +101,18 @@ public class FakeSagaStore implements SagaStore {
         private Saga confirmedBy(String participant) {
             Set<String> more = new HashSet<>(confirmed);
             more.add(participant);
-            return new Saga(id, factId, email, state, createdAt, updatedAt, more, announced,
+            return new Saga(id, factId, email, state, createdAt, updatedAt, more,
                     retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         private Saga finishedAs(String finalState, Instant at) {
-            return new Saga(id, factId, email, finalState, createdAt, at, confirmed, announced,
+            return new Saga(id, factId, email, finalState, createdAt, at, confirmed,
                     retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         private Saga retriedAt(Instant at) {
-            return new Saga(id, factId, email, state, createdAt, at, confirmed, announced,
+            return new Saga(id, factId, email, state, createdAt, at, confirmed,
                     retries + 1, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
-        }
-
-        private Saga markedAnnounced() {
-            return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed, true,
-                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
         }
 
         private boolean finished() {
@@ -221,17 +213,19 @@ public class FakeSagaStore implements SagaStore {
     }
 
     @Override
-    public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at) {
+    public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at, Unasked unasked) {
         List<Retry> retries = new ArrayList<>();
         List<Compensated> compensated = new ArrayList<>();
         for (Saga saga : sagas.all()) {
             // updatedAt, not createdAt: the deadline runs from the last delivered re-command —
-            // mirrors the JDBC adapter (see SagaStore#sweepOverdue for why birth was wrong)
-            if ("STARTED".equals(saga.state) && saga.updatedAt.isBefore(cutoff)) {
+            // mirrors the JDBC adapter (see SagaStore#sweepOverdue for why birth was wrong). A case
+            // whose mark has not left yet is not judged at all — mirrors the JDBC adapter too
+            if ("STARTED".equals(saga.state) && saga.updatedAt.isBefore(cutoff)
+                    && !unasked.stillWaiting(saga.id, saga.userId)) {
                 if (saga.retries < maxRetries) {
-                    // a candidate, not a charge: retryDelivered() moves the counter once the
-                    // re-command reached the broker — mirrors the JDBC adapter. The stored
-                    // policy rides along so the re-command repeats the original
+                    // a candidate, not a charge: retryDelivered() moves the counter, in the
+                    // transaction that commits the re-command — mirrors the JDBC adapter. The
+                    // stored policy rides along so the re-command repeats the original
                     retries.add(new Retry(saga.id, saga.email, saga.policy, saga.initiatedBy,
                             saga.retries, saga.userId));
                 } else {
@@ -259,24 +253,9 @@ public class FakeSagaStore implements SagaStore {
     }
 
     @Override
-    public void markAnnounced(UUID sagaId) {
-        sagas.find(sagaId).ifPresent(saga -> sagas.put(sagaId, saga.markedAnnounced()));
-    }
-
-    @Override
-    public List<PendingOutcome> unannouncedOutcomes(Instant olderThan) {
-        return sagas.all().stream()
-                .filter(saga -> saga.finished() && !saga.announced && saga.updatedAt.isBefore(olderThan))
-                .map(saga -> new PendingOutcome(saga.id, saga.email, saga.state,
-                        "COMPENSATED".equals(saga.state) ? Set.copyOf(saga.confirmed) : Set.<String>of(),
-                        saga.securitySagaId, saga.policy, saga.initiatedBy, saga.userId))
-                .toList();
-    }
-
-    @Override
     public int deleteFinishedBefore(Instant olderThan) {
         List<UUID> gone = sagas.all().stream()
-                .filter(saga -> saga.finished() && saga.announced && saga.updatedAt.isBefore(olderThan))
+                .filter(saga -> saga.finished() && saga.updatedAt.isBefore(olderThan))
                 .map(saga -> saga.id)
                 .toList();
         gone.forEach(this::forgetRowAndClaims);

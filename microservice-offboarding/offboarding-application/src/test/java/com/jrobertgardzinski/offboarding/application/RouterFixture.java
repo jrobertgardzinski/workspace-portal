@@ -24,14 +24,15 @@ public final class RouterFixture {
             "usercollections-events", "collections");
 
     public final FakeSagaStore store = new FakeSagaStore();
-    public final EventsRouter router;
+    /** The real router; each call answers with what the case said during it. */
+    public final RecordingRouter router;
 
     private RouterFixture(int maxRetries) {
         Set<String> participants = Set.copyOf(PARTICIPANT_BY_TOPIC.values());
-        router = Routers.over(new BeginOffboarding(store, participants),
+        router = Routers.recording(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, Duration.ofMinutes(2), maxRetries,
-                        SweepOverdue.DEFAULT_REPUBLISH_AFTER, SweepOverdue.DEFAULT_RETENTION),
+                        SweepOverdue.DEFAULT_RETENTION),
                 new ObjectMapper(),
                 Clock.fixed(Instant.parse("2026-07-11T12:00:00Z"), ZoneOffset.UTC));
     }
@@ -42,8 +43,8 @@ public final class RouterFixture {
 
     /**
      * The same wiring with no retry budget, so ONE sweep of an overdue saga capitulates. The
-     * fixture's clock is FIXED, and a delivered re-command now buys the participant a whole
-     * timeout measured from that delivery — so with retries in play no amount of sweeping at one
+     * fixture's clock is FIXED, and a charged re-command buys the participant a whole timeout
+     * measured from that charge — so with retries in play no amount of sweeping at one
      * instant can ever reach the capitulation. What this fixture is for: examples that need the
      * failure verdict itself, not the road to it (the road is pinned by JdbcSagaStoreTest and the
      * Gherkin scenarios, both of which can move their clocks).

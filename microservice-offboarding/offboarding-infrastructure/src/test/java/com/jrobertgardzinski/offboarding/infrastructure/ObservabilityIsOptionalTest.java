@@ -2,7 +2,7 @@ package com.jrobertgardzinski.offboarding.infrastructure;
 
 import com.jrobertgardzinski.offboarding.application.Destination;
 import com.jrobertgardzinski.offboarding.application.Source;
-import com.jrobertgardzinski.offboarding.application.EventsRouter;
+import com.jrobertgardzinski.offboarding.application.SagaMessage;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.offboarding.application.RouterFixture;
@@ -78,7 +78,7 @@ class ObservabilityIsOptionalTest {
         // the fixture uses the constructor without a watcher, and the whole case still travels:
         // a deletion fact in, a purge command out. An unobserved orchestrator is an orchestrator
         // nobody is watching, not a broken one
-        List<EventsRouter.Outgoing> out = unwatched.router.handle(Source.SECURITY,
+        List<SagaMessage> out = unwatched.router.handle(Source.SECURITY,
                 "{\"id\":\"" + java.util.UUID.randomUUID() + "\","
                         + "\"type\":\"ACCOUNT_DELETION_REQUESTED\","
                         + "\"email\":\"leaver@example.com\",\"userId\":\"" + java.util.UUID.nameUUIDFromBytes("user:leaver@example.com".getBytes()) + "\",\"version\":1}");

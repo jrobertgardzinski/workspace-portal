@@ -29,9 +29,11 @@ public sealed interface Observation {
     }
 
     /**
-     * One re-commanded purge demonstrably reached the broker. The saga is limping and still
-     * fighting — worth seeing next to the one above, because a rising count here with no
-     * compensations is a participant that is slow, not lost.
+     * One re-commanded purge was charged against its saga's retries and committed to the outbox
+     * with the charge — as good as on the wire. (The name dates from when it was stated only once
+     * the broker had accepted the re-command.) The saga is limping and still fighting — worth
+     * seeing next to the one above, because a rising count here with no compensations is a
+     * participant that is slow, not lost.
      */
     record PurgeRetryDelivered() implements Observation {
     }

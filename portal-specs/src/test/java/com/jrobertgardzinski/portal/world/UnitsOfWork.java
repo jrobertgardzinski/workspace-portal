@@ -4,6 +4,8 @@ import com.jrobertgardzinski.unitofwork.UnitOfWork;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * The portal's transactions in this process — the first {@link UnitOfWork} here that can FAIL.
@@ -47,15 +49,6 @@ public final class UnitsOfWork implements UnitOfWork {
         COMMITS_AND_SAYS_NOTHING_YET,
 
         /**
-         * It commits and what it said is LOST — the ending of a producer that has no outbox to
-         * write into. The orchestrator's loop and its sweeper send straight to the broker and mark
-         * the saga afterwards ({@code KafkaLoop#settleDeliveries}), so a death between the commit
-         * and the send loses those records for good; the next sweep re-issues the commands and
-         * re-publishes the outcome, which is the recovery those two have instead of a relay.
-         */
-        COMMITS_AND_LOSES_WHAT_IT_SAID,
-
-        /**
          * The word goes out and the work does not — the ONE failure the outbox makes impossible,
          * kept here so a test can ask whether the laws next door would see it. Nothing offers this
          * to a search: a layer that stages a failure its own design prevents and then reports it is
@@ -80,8 +73,8 @@ public final class UnitsOfWork implements UnitOfWork {
     /** What a dead process left in the outbox: committed, unsent, and somebody else's to send. */
     private final List<Record> stranded = new ArrayList<>();
 
-    /** One outbox row: what it says, and the sending of it. */
-    private record Record(String what, Runnable send) {
+    /** One outbox row: what it says, the key it is sent under (or null), and the sending of it. */
+    private record Record(String what, String key, Runnable send) {
     }
 
     UnitsOfWork(Portal world) {
@@ -113,15 +106,30 @@ public final class UnitsOfWork implements UnitOfWork {
      * to a table in the same transaction as the mark cannot be sent by a transaction that never
      * committed, and cannot be lost by one that did.
      *
-     * <p>Outside a unit of work it goes out at once, because nothing is holding it — a verdict the
-     * orchestrator publishes, an announcement an author's own teardown makes.
+     * <p>Outside a unit of work it goes out at once, because nothing is holding it — an
+     * announcement an author's own teardown makes.
      */
     public void onCommit(String what, Runnable send) {
+        onCommit(what, null, send);
+    }
+
+    /** The same, for a row a later question will look for by the key it is sent under. */
+    public void onCommit(String what, String key, Runnable send) {
         if (depth == 0) {
             send.run();
             return;
         }
-        pending.add(new Record(what, send));
+        pending.add(new Record(what, key, send));
+    }
+
+    /**
+     * Whether a row sent under {@code key} and saying something {@code what} accepts is still in
+     * the outbox: written by the unit of work now running, or committed by one whose process died
+     * before it could send. What the deployed outbox answers with an unpublished row.
+     */
+    public boolean holdsUnsent(String key, Predicate<String> what) {
+        return Stream.concat(pending.stream(), stranded.stream())
+                .anyMatch(record -> key.equals(record.key()) && what.test(record.what()));
     }
 
     /** What the outbox is holding, committed and unsent — part of the portal's state, like a table. */
@@ -169,9 +177,10 @@ public final class UnitsOfWork implements UnitOfWork {
                 // and nothing it said goes anywhere: the two halves fail together
             }
             case COMMITS_AND_SAYS_NOTHING_YET -> stranded.addAll(said);
-            case COMMITS_AND_LOSES_WHAT_IT_SAID -> {
-                // nothing: no outbox row was written, so there is nothing for anybody to relay
-            }
+            // there was a COMMITS_AND_LOSES_WHAT_IT_SAID here until 2026-11-28: the ending of a
+            // producer with no outbox, which the orchestrator's loop and sweeper were — they sent
+            // straight to the broker, so a death between the commit and the send lost the records
+            // and the next sweep re-issued them. They write outbox rows now, like everybody else
             case SENDS_AND_THEN_ROLLS_BACK -> {
                 rolledBack++;
                 said.forEach(record -> record.send().run());

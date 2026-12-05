@@ -1,7 +1,10 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.offboarding.application.RouterFixture;
+import com.jrobertgardzinski.orchestration.jdbc.JdbcTransactions;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
 import org.apache.kafka.clients.consumer.MockConsumer;
@@ -12,6 +15,8 @@ import org.apache.kafka.common.errors.WakeupException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import javax.sql.DataSource;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +44,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProbeShutdownShieldTest {
 
     private final RouterFixture fixture = RouterFixture.router();
+    private final SagaTopics topics = new SagaTopics("security-events", Map.of());
+    private final DataSource pool = Database.migratedDataSource();
     private final KafkaLoop loop = new KafkaLoop(
-            fixture.router, fixture.store, new SagaTopics("security-events", Map.of()),
-            Duration.ofSeconds(15),
-            com.jrobertgardzinski.observation.Observations.<Observation>silent());
+            fixture.router.router(), topics, Duration.ofSeconds(15),
+            new SagaOutbox(pool, new JdbcTransactions(pool), topics, new ObjectMapper(), Clock.systemUTC()),
+            Observations.<Observation>silent());
 
     @AfterEach
     void clearTheInterruptKafkaSet() {

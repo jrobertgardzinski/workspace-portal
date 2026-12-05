@@ -3,15 +3,12 @@ package com.jrobertgardzinski.offboarding.infrastructure;
 import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.offboarding.domain.SagaStore;
 import com.jrobertgardzinski.offboarding.application.Source;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.InterruptException;
 import org.apache.kafka.common.errors.WakeupException;
@@ -22,21 +19,19 @@ import org.slf4j.MDC;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The real transport around the pure {@link EventsRouter}: one consumer polls the deletion fact
- * and every participant topic, the shared (thread-safe) producer publishes whatever the router
- * answers plus the sweeper's announcements. The correlation id rides the Kafka header, in and
- * out, so the async hops keep the trace of the request that started the deletion.
+ * and every participant topic, the sweeper ticks, and the shared (thread-safe) producer carries
+ * whatever the saga said — through the outbox ({@link SagaOutbox}): a first attempt right after
+ * each scenario commits, and a third loop, the relay, running the republisher that re-sends
+ * whatever the first attempt missed. The correlation id rides the Kafka header, in and out, so the
+ * async hops keep the trace of the request that started the deletion.
  *
  * <p>Supervision sits around one PASS, never around the while: an infrastructure error (broker
  * away, database down) rewinds to the committed offsets, backs off — one second doubling to
@@ -44,31 +39,40 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * flag that /health watches ({@link #healthy}), and each ITERATION — failing ones included —
  * stamps a liveness heartbeat that /alive watches ({@link #alive}): an outage makes the service
  * unready, only a thread that stopped being scheduled makes it dead. Within a pass the order is
- * the at-least-once guarantee:
- * outcomes DEMONSTRABLY reach the broker (flush, then every send's future checked — flush alone
- * reports no delivery errors), then the outbox marks them announced, then — and only then — the
- * offset commits. Any failed send fails the whole pass: nothing announced for it, no offsets
- * committed, the rewind-and-retry path picks the batch up again. A crash between any two steps
- * re-delivers or re-publishes, and the idempotent saga transitions and consumers absorb the
- * duplicates.
+ * the at-least-once guarantee: each record's scenario commits its saga change AND what the case
+ * said about it, as outbox rows, in one transaction — and only then does the offset commit. A
+ * failed scenario fails the whole pass: no offsets committed, the rewind-and-retry path picks the
+ * batch up again. A crash between the commit and the offset re-delivers a record whose work is
+ * done, and the idempotent saga transitions absorb it.
+ *
+ * <p>Until 2026-11-28 this class kept the delivery promise itself: it sent what the router
+ * answered after the commit, flushed, checked every send's future (flush alone reports no delivery
+ * errors), marked the saga announced once the broker had its outcome — withholding the mark from a
+ * saga any of whose messages failed — charged a retry once its re-command had landed, and only
+ * then committed the offset; the sweeper re-sent whatever never got its mark. All of that decided
+ * WHAT the service promises, from the one layer the estate's simulation cannot run. The promise is
+ * a transaction in the scenarios now, and what is left here is HOW it travels.
  */
 public class KafkaLoop {
 
     static final String CID_HEADER = "X-Correlation-Id";
 
+    /** Where the consumer keeps the handled record's correlation id while its scenario runs. */
+    static final String CID_MDC = "cid";
+
     /** The longest a loop legitimately pauses between iterations: the retry backoff's cap. */
     static final Duration MAX_BACKOFF = Duration.ofSeconds(30);
 
     /**
-     * The producer's delivery clocks, set EXPLICITLY because /alive depends on them: a broker
-     * outage with records in the buffer makes {@code flush()} (and a blocked {@code send()})
-     * hold a loop iteration for up to {@code delivery.timeout.ms} — with Kafka's default of
-     * 120s this ONE block would be four times the next-largest term in
-     * {@link Main#CONSUMER_WORST_ITERATION} and would drag the derived floor past four minutes,
-     * so a mere broker outage would either read as a dead thread or force an absurd tolerance —
-     * either way restarting a pod over something a restart cannot fix.
-     * 30s bounds the block well inside the tolerance; {@link Main#ALIVE_STALL_FLOOR} is derived
-     * from these same constants so the two can never drift apart again.
+     * The producer's delivery clock, set EXPLICITLY. It used to be an /alive term: the loops
+     * flushed, and a broker outage with records in the buffer made {@code flush()} hold a loop
+     * iteration for up to {@code delivery.timeout.ms} — with Kafka's default of 120s that ONE
+     * block would have been four times the next-largest term in
+     * {@link Main#CONSUMER_WORST_ITERATION}. No loop flushes since the outbox took the sending
+     * over (2026-11-28): a first attempt never waits for the broker's answer, and the relay waits
+     * its own bounded patience. What the clock still decides is how long a first attempt may stay
+     * in flight, and the republisher's minimum age (60s, {@link SagaOutbox}) is two of these, so a
+     * row is never re-sent while its first copy may still be sitting in the producer.
      */
     static final Duration DELIVERY_TIMEOUT = Duration.ofSeconds(30);
     /**
@@ -76,7 +80,13 @@ public class KafkaLoop {
      * {@link #DELIVERY_TIMEOUT}, and one inside {@link #API_TIMEOUT}.
      */
     static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
-    /** How long send() may block on metadata — the same bound as the delivery timeout. */
+    /**
+     * How long send() may block on metadata or buffer space — and the one producer clock that is
+     * still an /alive term: a first attempt is handed to the producer on the consumer's and the
+     * sweeper's own threads, right after their scenario commits, and "does not wait for the broker"
+     * stops at this bound (the kernel's Dispatch contract says so in as many words). It took the
+     * flush's place in {@link Main#CONSUMER_WORST_ITERATION}, at the same 30s.
+     */
     static final Duration MAX_BLOCK = Duration.ofSeconds(30);
 
     /**
@@ -122,8 +132,9 @@ public class KafkaLoop {
     private static final long MAX_BACKOFF_MS = MAX_BACKOFF.toMillis();
 
     private final EventsRouter router;
-    private final SagaStore store;
     private final SagaTopics topics;
+    /** What the saga said, on its way out: the send this loop's producer serves, and the relay. */
+    private final SagaOutbox outbox;
     /** The topic the readiness probe asks about: any subscribed one proves the same broker. */
     private final String probeTopic;
     private final Duration sweepEvery;
@@ -147,13 +158,18 @@ public class KafkaLoop {
     private volatile long lastSweeperBeatNanos;
     private Thread consumerThread;
     private Thread sweeperThread;
+    private Thread relayThread;
     private final AtomicBoolean started = new AtomicBoolean();
     /** Where this loop STATES what it noticed; the adapter decides these are counters. */
     private final Observations<Observation> observations;
 
-    public KafkaLoop(EventsRouter router, SagaStore store, SagaTopics topics,
-                     Duration sweepEvery, Observations<Observation> observations) {
-        this(router, store, topics, sweepEvery, DELIVERY_TIMEOUT, REQUEST_TIMEOUT, MAX_BLOCK,
+    /**
+     * @param sweepEvery how often the sweeper ticks — and how often the relay comes round, the
+     *                   kernel's "every 15s" in production
+     */
+    public KafkaLoop(EventsRouter router, SagaTopics topics, Duration sweepEvery, SagaOutbox outbox,
+                     Observations<Observation> observations) {
+        this(router, topics, sweepEvery, outbox, DELIVERY_TIMEOUT, REQUEST_TIMEOUT, MAX_BLOCK,
                 PROBE_TIMEOUT, observations);
     }
 
@@ -162,13 +178,13 @@ public class KafkaLoop {
      * probe's patience so proving "the beat outlives the outage" (and "the silence stalls
      * readiness") takes seconds, not the production thirty per blocked send.
      */
-    KafkaLoop(EventsRouter router, SagaStore store, SagaTopics topics, Duration sweepEvery,
+    KafkaLoop(EventsRouter router, SagaTopics topics, Duration sweepEvery, SagaOutbox outbox,
               Duration deliveryTimeout, Duration requestTimeout, Duration maxBlock,
               Duration probeTimeout, Observations<Observation> observations) {
         this.observations = observations;
         this.router = router;
-        this.store = store;
         this.topics = topics;
+        this.outbox = outbox;
         this.probeTopic = topics.subscriptions().stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
                         "a KafkaLoop needs at least one topic to consume (and to probe with)"));
@@ -180,10 +196,11 @@ public class KafkaLoop {
     }
 
     /**
-     * Starts the consuming loop and the timeout sweeper, each on its own daemon virtual thread.
-     * One start per instance: a second call throws — it would overwrite the producer and thread
-     * fields while the first loops still run, leaking the old producer and orphaning threads that
-     * shutdown() could no longer reach.
+     * Starts the consuming loop, the timeout sweeper and the outbox relay, each on its own daemon
+     * virtual thread, and hands the outbox the producer to send with. One start per instance: a
+     * second call throws — it would overwrite the producer and thread fields while the first loops
+     * still run, leaking the old producer and orphaning threads that shutdown() could no longer
+     * reach.
      */
     public void start(String bootstrapServers) {
         if (!started.compareAndSet(false, true)) {
@@ -197,9 +214,11 @@ public class KafkaLoop {
         lastConsumerBeatNanos = now;
         lastSweeperBeatNanos = now;
         producer = new KafkaProducer<>(producerProps(bootstrapServers));
+        outbox.dispatch().use(producer);
         consumerThread = Thread.ofVirtual().name("offboarding-consumer")
                 .start(() -> consume(bootstrapServers));
         sweeperThread = Thread.ofVirtual().name("offboarding-sweeper").start(this::sweep);
+        relayThread = Thread.ofVirtual().name("offboarding-outbox-relay").start(this::relay);
         // the started CAS above also makes this exactly one hook per instance — several would
         // run shutdown() over each other and leak threads waiting on the same loop
         Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "offboarding-loop-shutdown"));
@@ -230,7 +249,7 @@ public class KafkaLoop {
     }
 
     /**
-     * LIVENESS: true while both loop threads are alive and still being scheduled — the heartbeat
+     * LIVENESS: true while the loop threads are alive and still being scheduled — the heartbeat
      * is stamped at the start of every iteration, failing ones included, so an infrastructure
      * outage mid-backoff keeps /alive at 200 (restarting the process would not fix the broker)
      * and only a thread that genuinely stopped iterating past the tolerance — or died, reported
@@ -240,16 +259,23 @@ public class KafkaLoop {
      * INSIDE one iteration rather than replacing each other: the rewind's {@code committed()}
      * lookup ({@link #API_TIMEOUT}, 20s — pinned down for exactly this reason; Kafka's own
      * default is 60s), the readiness probe ({@link #PROBE_TIMEOUT}, 5s), the poll
-     * ({@link #POLL_TIMEOUT}, 1s), the store ({@link Database#WORST_BLOCK}, 40s), the flush
-     * ({@link #DELIVERY_TIMEOUT}/{@link #MAX_BLOCK}, 30s), the {@code commitSync()}
+     * ({@link #POLL_TIMEOUT}, 1s), the store ({@link Database#WORST_BLOCK}, 40s), the first
+     * attempt's send still waiting on metadata ({@link #MAX_BLOCK}, 30s), the {@code commitSync()}
      * ({@link #API_TIMEOUT} again, 20s) and finally one {@link #MAX_BACKOFF} (30s).
      * {@link Main#CONSUMER_WORST_ITERATION} is that sum (146s),
      * {@link Main#ALIVE_STALL_FLOOR} is it plus a margin (183s), and Main's default of 240s sits
      * above the floor rather than under it.
+     *
+     * <p>The relay counts by its THREAD only, never by a beat: one republisher pass legitimately
+     * waits out the broker's patience for every overdue row it re-sends — after an outage, a few
+     * hundred of them — so no tolerance could tell a long pass from a wedged one. A pass never
+     * throws and each of its waits is bounded, so the one failure worth a restart is the thread
+     * being gone, and without it nothing would ever re-send what a first attempt missed.
      */
     public boolean alive(Duration stallTolerance) {
         if (consumerThread == null || !consumerThread.isAlive()
-                || sweeperThread == null || !sweeperThread.isAlive()) {
+                || sweeperThread == null || !sweeperThread.isAlive()
+                || relayThread == null || !relayThread.isAlive()) {
             return false;   // a dead thread is definitively gone; no threshold to wait out
         }
         long now = System.nanoTime();
@@ -287,11 +313,12 @@ public class KafkaLoop {
                         nextProbeNanos = System.nanoTime() + PROBE_EVERY.toNanos();
                     }
                     ConsumerRecords<String, String> records = consumer.poll(POLL_TIMEOUT);
-                    List<Sent> sent = new ArrayList<>();
                     for (ConsumerRecord<String, String> record : records) {
                         String cid = header(record, CID_HEADER);
                         if (cid != null) {
-                            MDC.put("cid", cid);   // continue the trace the deletion request started
+                            // continue the trace the deletion request started: the outbox stores it
+                            // with every word the case says while handling this record
+                            MDC.put(CID_MDC, cid);
                         }
                         try {
                             Source sender = topics.senderOf(record.topic());
@@ -302,16 +329,17 @@ public class KafkaLoop {
                                         + " dropping it", record.topic());
                                 continue;
                             }
-                            for (EventsRouter.Outgoing outgoing : router.handle(sender, record.value())) {
-                                sent.add(new Sent(outgoing, send(producer, outgoing, cid)));
-                            }
+                            // the scenario commits the saga and its words together; the words'
+                            // first attempt goes to the producer right after, without waiting
+                            router.handle(sender, record.value());
                         } finally {
-                            MDC.remove("cid");
+                            MDC.remove(CID_MDC);
                         }
                     }
-                    producer.flush();            // outcomes on the broker...
-                    settleDeliveries(sent);      // ...PROVEN there, and the outbox marked...
-                    consumer.commitSync();       // ...and only then does the offset move
+                    // every record of the batch committed its work and its words, so the offsets
+                    // may move: getting the words to the broker is the outbox's from here on, and
+                    // waiting for it would only hold the partition hostage to a broker hiccup
+                    consumer.commitSync();
                     lastConsumerPassNanos = System.nanoTime();
                     backoffMs = INITIAL_BACKOFF_MS;
                 } catch (WakeupException | InterruptException stopping) {
@@ -352,20 +380,16 @@ public class KafkaLoop {
             lastSweeperBeatNanos = System.nanoTime();
             try {
                 Thread.sleep(sweepEvery.toMillis());
-                List<Sent> sent = new ArrayList<>();
-                for (EventsRouter.Outgoing outgoing : router.sweepOverdue()) {
-                    sent.add(new Sent(outgoing, send(producer, outgoing, sweepCid(outgoing))));
-                }
-                producer.flush();            // same order as the consumer: broker first (proven),
-                settleDeliveries(sent);      // outbox second — a failed send stays unannounced
-                                             // and the NEXT sweep simply tries again
+                // one transaction: the charges, the compensations and everything they say commit
+                // together, and the words leave through the outbox like the consumer's do
+                router.sweepOverdue();
                 lastSweeperPassNanos = System.nanoTime();
                 backoffMs = INITIAL_BACKOFF_MS;
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             } catch (Exception infrastructure) {
                 // ERROR, matching the consumer's failed pass: an unfinished sweep is the same
-                // class of trouble (retries not offered, outcomes not re-announced), not a shrug
+                // class of trouble (retries not offered, failures not announced), not a shrug
                 LOG.error("offboarding sweeper pass failed; retrying", infrastructure);
                 observations.record(new Observation.SweepFailed());
                 backoffMs = pause(backoffMs);
@@ -374,72 +398,24 @@ public class KafkaLoop {
         LOG.info("offboarding sweeper loop stopped");
     }
 
-    /** One outgoing event and the broker's (eventual) word on whether it truly arrived. */
-    private record Sent(EventsRouter.Outgoing outgoing, Future<RecordMetadata> delivery) {
-    }
-
     /**
-     * The outbox's second half, made honest: flush() pushes the batch out but reports no delivery
-     * errors, so every send's future is checked here — after the flush they are already settled,
-     * the get() does not really block. Only an outcome the broker demonstrably ACCEPTED earns its
-     * announced mark — and only if every OTHER event of the same saga was accepted too (see
-     * below) — and only a re-command that demonstrably ARRIVED charges its saga's retry counter, so
-     * a broker outage burns no retries and the sweeper can never capitulate without having re-asked
-     * on the wire. ANY failure then fails the pass (no commit, the retry path re-delivers), while
-     * the sends that did land keep their marks — re-handling is idempotent.
+     * The outbox's guarantee, on a schedule: every interval the kernel's republisher marks what the
+     * producer confirmed, reaps what was delivered long enough ago, and re-sends — waiting for the
+     * broker this time — every row a first attempt missed: a crash between a commit and its send, a
+     * broker that was away. A pass never throws (the library swallows and logs, so a scheduler is
+     * never retired by one bad moment), which is why this loop has no backoff of its own.
      */
-    private void settleDeliveries(List<Sent> sent) throws Exception {
-        Exception firstFailure = null;
-        // A saga's events travel together: the closure command (or the compensation) and the
-        // verdict go out in one breath, and marking the saga announced would stop the sweeper from
-        // ever re-publishing either. So a saga with ANY undelivered event is withheld from the
-        // marking below — its outcome is re-published next pass, the accompanying command with it,
-        // and the participants absorb the duplicate because every one of the three commands is
-        // idempotent. Withholding the mark of a saga whose own verdict landed costs one duplicate
-        // announcement (deduplicated by its derived id); NOT withholding it costs a content
-        // erasure that never happens and that nothing ever reports.
-        Set<UUID> sagasWithAnUndeliveredEvent = new java.util.HashSet<>();
-        for (Sent each : sent) {
+    private void relay() {
+        while (running && !Thread.currentThread().isInterrupted()) {
             try {
-                each.delivery().get();
-            } catch (Exception ignoredHere) {
-                if (each.outgoing().partOfSaga() != null) {
-                    sagasWithAnUndeliveredEvent.add(each.outgoing().partOfSaga());
-                }
+                Thread.sleep(sweepEvery.toMillis());
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                break;
             }
+            outbox.republisher().runOnce();
         }
-        for (Sent each : sent) {
-            try {
-                each.delivery().get();
-            } catch (Exception undelivered) {
-                if (firstFailure == null) {
-                    firstFailure = undelivered;
-                }
-                continue;   // no announced mark, no counted retry, for what never reached the broker
-            }
-            if (each.outgoing().announcesSaga() != null
-                    && !sagasWithAnUndeliveredEvent.contains(each.outgoing().announcesSaga())) {
-                store.markAnnounced(each.outgoing().announcesSaga());
-            }
-            if (each.outgoing().countsRetryFor() != null
-                    // the delivery just happened, so now IS the stamp — and the stamp is the
-                    // participant's budget for this re-command: the sweep's overdue clock runs
-                    // from it (SagaStore#retryDelivered). Read off the ROUTER's clock, the one the
-                    // cutoff is derived from, because the port asks for both to come from the same
-                    // one. The charge names the round the sweep offered, so a second sweeper's
-                    // report of the same round buys nothing
-                    && store.retryDelivered(each.outgoing().countsRetryFor().sagaId(),
-                    each.outgoing().countsRetryFor().retriesSoFar(), router.now())) {
-                // metered only when the store actually charged the counter: a delivery landing
-                // on a saga that meanwhile finished is a no-op there and must be one here too,
-                // or the metric would drift ahead of the sum of retries in the store
-                observations.record(new Observation.PurgeRetryDelivered());
-            }
-        }
-        if (firstFailure != null) {
-            throw new IllegalStateException(
-                    "at least one outgoing event never reached the broker", firstFailure);
-        }
+        LOG.info("offboarding outbox relay stopped");
     }
 
     /**
@@ -509,14 +485,18 @@ public class KafkaLoop {
 
     /**
      * The orderly exit, from the JVM's shutdown hook: stop the loops, wake the possibly-blocked
-     * poll (wakeup is the consumer's only thread-safe method), wait for both passes to finish,
-     * and close the producer last so any in-flight outcome still drains to the broker.
+     * poll (wakeup is the consumer's only thread-safe method), wait for the passes to finish,
+     * and close the producer last so any in-flight first attempt still drains to the broker — and
+     * what does not drain is still a row, for the next instance's relay.
      * Package-visible so the integration test can stop a loop without stopping the JVM.
      */
     void shutdown() {
         running = false;
         if (sweeperThread != null) {
             sweeperThread.interrupt();   // it is usually mid-sleep between sweeps
+        }
+        if (relayThread != null) {
+            relayThread.interrupt();     // and so is the relay, or mid-wait for a confirmation
         }
         KafkaConsumer<String, String> consumer = this.consumer;
         if (consumer != null) {
@@ -530,6 +510,7 @@ public class KafkaLoop {
         }
         join(consumerThread);
         join(sweeperThread);
+        join(relayThread);
         KafkaProducer<String, String> producer = this.producer;
         if (producer != null) {
             producer.close(Duration.ofSeconds(5));
@@ -545,46 +526,6 @@ public class KafkaLoop {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-    }
-
-    private Future<RecordMetadata> send(KafkaProducer<String, String> producer,
-                                        EventsRouter.Outgoing outgoing, String cid) {
-        ProducerRecord<String, String> out = new ProducerRecord<>(
-                topics.topicFor(outgoing.destination()), outgoing.key(), outgoing.payload());
-        if (cid != null) {
-            out.headers().add(CID_HEADER, cid.getBytes(StandardCharsets.UTF_8));
-        }
-        return producer.send(out);   // the future is the broker's word; settleDeliveries checks it
-    }
-
-    /**
-     * A correlation id for what the SWEEPER sends. The consumer inherits one from the record it is
-     * handling; the sweeper has no such record, and everything it sends used to go out bare — so
-     * the trace died precisely on the failure paths (re-commands, {@code PORTAL_PURGE_FAILED},
-     * re-announcements), which is where an operator needs it most.
-     *
-     * <p>So it is MINTED from the saga the message belongs to. Deterministic on purpose: a
-     * re-announcement of the same outcome carries the same id, exactly like its byte-identical
-     * payload, so duplicates stay recognisable as duplicates in the logs. And free of personal
-     * data, because a saga id names a CASE, not a person — the key already carries the address,
-     * the header must not add a second copy of it.
-     *
-     * <p>Off {@link EventsRouter.Outgoing#partOfSaga}, which is the saga EVERY sweeper message
-     * belongs to — including the ones that announce nothing and charge no retry. Reading only the
-     * announcement and the re-command left the compensation's {@code RESTORE_USER_CONTENT} and the
-     * commands riding each re-announcement bare, so the verdict an operator follows carried an id
-     * while the command that was supposed to give the content back carried none: precisely the
-     * failure paths this method exists for.
-     *
-     * <p>What it does NOT do: reconnect to the cid of the HTTP request that began the deletion.
-     * That would mean carrying the request's cid on the saga row (a column, a migration, and the
-     * store's business) — worth doing, not worth smuggling into this fix.
-     *
-     * <p>Package-private so the test can read the id off an event the router really built.
-     */
-    static String sweepCid(EventsRouter.Outgoing outgoing) {
-        UUID saga = outgoing.partOfSaga();
-        return saga == null ? null : "saga-" + saga.toString().substring(0, 8);
     }
 
     private static String header(ConsumerRecord<String, String> record, String name) {
@@ -616,12 +557,13 @@ public class KafkaLoop {
         props.put("bootstrap.servers", bootstrap);
         props.put("key.serializer", "org.apache.kafka.common.serialization.StringSerializer");
         props.put("value.serializer", "org.apache.kafka.common.serialization.StringSerializer");
-        // the delivery clocks, EXPLICIT because /alive depends on them (see DELIVERY_TIMEOUT):
-        // during a broker outage flush() blocks an iteration for up to delivery.timeout.ms and a
-        // metadata-less send() for up to max.block.ms — both must stay well inside the /alive
-        // stall tolerance, whose floor Main derives from these very constants. Kafka's defaults
-        // (120s / 60s) would let one blocked iteration outlast the probe and turn an outage into
-        // a false "dead thread" restart
+        // the delivery clocks, EXPLICIT because the loops and the relay depend on them: during a
+        // broker outage a metadata-less send() blocks the thread that hands it over for up to
+        // max.block.ms, which must stay well inside the /alive stall tolerance whose floor Main
+        // derives from it, and delivery.timeout.ms is what the republisher's minimum age is
+        // measured against (see DELIVERY_TIMEOUT). Kafka's defaults (60s / 120s) would let one
+        // blocked iteration outlast the probe and turn an outage into a false "dead thread"
+        // restart
         props.put("delivery.timeout.ms", String.valueOf(deliveryTimeout.toMillis()));
         props.put("request.timeout.ms", String.valueOf(requestTimeout.toMillis()));
         props.put("max.block.ms", String.valueOf(maxBlock.toMillis()));

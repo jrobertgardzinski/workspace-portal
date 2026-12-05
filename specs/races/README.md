@@ -48,7 +48,8 @@ schedule, and a law that breaks comes with the schedule that breaks it:
 
 A seed may also allow one unit of work not to commit (`wherePartsMayFail`). Two endings then join
 the tree at every step whose consumer works inside a transaction — the two participants that owe the
-orchestrator a confirmation, and the cascade's comments hop:
+orchestrator a confirmation, the cascade's comments hop, and the orchestrator itself (its sweeper's
+tick included):
 
 - **it rolls back.** The record goes back to the head of its lane: a consumer that did not commit did
   not move its offset either, and the broker still owes it that record. A failed delivery is not a
@@ -59,11 +60,12 @@ orchestrator a confirmation, and the cascade's comments hop:
   A state carries a `held in the outbox:` line while the outbox is holding something, because an
   outbox row is a row.
 
-Two producers, two endings, because the estate has two kinds. The three participant consumers write
-their records to an **outbox table** inside the transaction, so a death after the commit leaves a row
-for the republisher and the relay is what sends it. The orchestrator's loop and its sweeper send
-straight to the broker and mark the saga once the send is proven, so a death after the commit **loses**
-those records for good, and their recovery is the next sweep re-issuing them.
+One kind of producer, because since 2026-11-28 the estate has one: every transactional consumer
+writes its records to an **outbox table** inside the transaction, so a death after the commit leaves a
+row for the republisher and the relay is what sends it. Until that day there were two — the
+orchestrator's loop and its sweeper sent straight to the broker and marked the saga once the send was
+proven, so a death after the commit **lost** their records and the recovery was the next sweep
+re-issuing them; the end states where nobody was ever told came from that, and went with it.
 
 **The request that opens a case** is a record on its own lane wherever a seed asks for it
 (`whereTheRequestIsARecord`), so the transaction that opens a saga can fail like any other and the
@@ -73,16 +75,15 @@ participant then ends in one state per way of spending its patience — none of 
 portal made.
 
 **Reading an end state where nobody was told.** A state with no verdict and rows still reserved means
-the seed's sweep budget ran out before the recovery did its work. The deployed sweeper has no budget:
-it ticks for ever, and the next tick re-issues the commands and re-publishes the outcome. What the
-state records is that nothing but a sweep can get the case out of there.
+the seed's sweep budget ran out before the case could decide. The deployed sweeper has no budget: it
+ticks for ever, re-commanding and finally giving up. What the state records is that nothing but a
+sweep can get the case out of there.
 
-What the axis leaves alone: collections on both protocols (it has no transaction to share) and the
-orchestrator (its own store is not part of the world a snapshot puts back). One failure the axis
-refuses to stage is the word leaving a transaction that then rolled back — the outbox makes it
-impossible, and a layer that stages what its own design prevents measures its own staging. It is
-staged in exactly one place, a test that asserts a law breaks there, so that "every law held" is a
-sentence with evidence behind it.
+What the axis leaves alone: collections on both protocols (it has no transaction to share). One
+failure the axis refuses to stage is the word leaving a transaction that then rolled back — the
+outbox makes it impossible, and a layer that stages what its own design prevents measures its own
+staging. It is staged in exactly one place, a test that asserts a law breaks there, so that "every
+law held" is a sentence with evidence behind it.
 
 ## What this level cannot decide
 

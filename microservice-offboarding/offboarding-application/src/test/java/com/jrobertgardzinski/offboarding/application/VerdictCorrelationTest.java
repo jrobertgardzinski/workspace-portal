@@ -33,10 +33,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * had to match them BY EMAIL ADDRESS. A verdict of a closed case arriving late then settled
  * whatever deletion was running for that address — a re-announced failure of an abandoned case
  * compensating a NEWER request, unlocking the account precisely while the newer purge erased the
- * content. Every verdict must therefore carry the handle back, on all four paths that emit one.
+ * content. Every verdict must therefore carry the handle back, on all three paths that emit one.
+ * (There were four until 2026-11-28: the sweeper also re-published a verdict that had never been
+ * marked announced. A verdict leaves through the outbox now, and a redelivery of its row is the
+ * same bytes by construction.)
  *
- * <p>The clock here MOVES, because the sweeper's timeline now depends on it: a delivered
- * re-command buys the participant a whole purge timeout before the next decision.
+ * <p>The clock here MOVES, because the sweeper's timeline depends on it: a charged re-command buys
+ * the participant a whole purge timeout before the next decision.
  */
 @Epic("Saga")
 @Feature("Verdict correlation")
@@ -49,12 +52,12 @@ class VerdictCorrelationTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final FakeSagaStore store = new FakeSagaStore();
-    private final EventsRouter router;
+    private final RecordingRouter router;
     private Instant now = Instant.parse("2026-07-11T12:00:00Z");
 
     VerdictCorrelationTest() {
         Set<String> participants = Set.copyOf(TOPICS.values());
-        router = Routers.over(new BeginOffboarding(store, participants),
+        router = Routers.recording(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
                 new SweepOverdue(store, TIMEOUT),
                 mapper, movingClock());
@@ -83,7 +86,7 @@ class VerdictCorrelationTest {
     void the_completion_verdict_echoes_the_handle_from_the_fact() throws Exception {
         UUID securitySaga = UUID.randomUUID();
         router.handle(Source.SECURITY, fact(UUID.randomUUID(), securitySaga));
-        List<EventsRouter.Outgoing> out = router.handle(Source.participant("memes"),
+        List<SagaMessage> out = router.handle(Source.participant("memes"),
                 "{\"type\":\"USER_CONTENT_PURGED\",\"userId\":\"" + RouterFixture.idOf(LEAVER) + "\",\"version\":1}");
         // onOutcomes, not get(0): the completing confirmation now emits the CLOSURE command first
         // and the verdict second — the correlation belongs to the verdict
@@ -92,11 +95,11 @@ class VerdictCorrelationTest {
     }
 
     @Test
-    void the_failure_verdict_and_its_republication_echo_the_handle_too() throws Exception {
+    void the_failure_verdict_echoes_the_handle_too() throws Exception {
         UUID securitySaga = UUID.randomUUID();
         router.handle(Source.SECURITY, fact(UUID.randomUUID(), securitySaga));
         // silence: one deadline per retry, plus the one that capitulates
-        List<EventsRouter.Outgoing> verdicts = List.of();
+        List<SagaMessage> verdicts = List.of();
         for (int deadline = 0; deadline <= SweepOverdue.DEFAULT_MAX_RETRIES; deadline++) {
             verdicts = sweep();
         }
@@ -104,23 +107,18 @@ class VerdictCorrelationTest {
         assertEquals("PORTAL_PURGE_FAILED", failure.path("type").asText());
         assertEquals(securitySaga.toString(), failure.path("sagaId").asText(),
                 "the failure verdict must name the deletion request it compensates");
-        // nobody marked it announced, so the outbox owes it — and the re-publication has to be
-        // byte-identical, correlation included, or consumers would stop deduplicating on the id
-        now = now.plus(SweepOverdue.DEFAULT_REPUBLISH_AFTER).plusSeconds(1);
-        assertEquals(failure, payload(onOutcomes(router.sweepOverdue())),
-                "a re-announced verdict must carry the same address as the first one");
     }
 
     @Test
     void the_instantly_clean_verdict_echoes_the_handle_and_is_announced_once() throws Exception {
         // a portal with no content participants: the saga completes on the spot
-        EventsRouter bare = Routers.over(new BeginOffboarding(store, Set.of()),
+        RecordingRouter bare = Routers.recording(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
                 new SweepOverdue(store, TIMEOUT), mapper, movingClock());
         UUID securitySaga = UUID.randomUUID();
         UUID factId = UUID.randomUUID();
 
-        List<EventsRouter.Outgoing> first = bare.handle(Source.SECURITY, fact(factId, securitySaga));
+        List<SagaMessage> first = bare.handle(Source.SECURITY, fact(factId, securitySaga));
         assertEquals(securitySaga.toString(), payload(first.get(0)).path("sagaId").asText(),
                 "even the shortcut verdict must name its request");
 
@@ -138,7 +136,7 @@ class VerdictCorrelationTest {
         router.handle(Source.SECURITY, "{\"id\":\"" + UUID.randomUUID() + "\","
                 + "\"type\":\"ACCOUNT_DELETION_REQUESTED\",\"email\":\"" + LEAVER + "\",\"userId\":\"" + RouterFixture.idOf(LEAVER)
                 + "\",\"version\":1}");
-        List<EventsRouter.Outgoing> out = router.handle(Source.participant("memes"),
+        List<SagaMessage> out = router.handle(Source.participant("memes"),
                 "{\"type\":\"USER_CONTENT_PURGED\",\"userId\":\"" + RouterFixture.idOf(LEAVER) + "\",\"version\":1}");
         assertFalse(payload(onOutcomes(out)).has("sagaId"),
                 "no handle to echo means no field — never an invented one");
@@ -154,18 +152,13 @@ class VerdictCorrelationTest {
         assertTrue(store.all().isEmpty(), "and no saga may open");
     }
 
-    /** One sweeper pass as {@link KafkaLoop} makes it: a deadline later, deliveries reported. */
-    private List<EventsRouter.Outgoing> sweep() {
+    /** One sweeper pass, a deadline later: the tick charges what it re-commands itself. */
+    private List<SagaMessage> sweep() {
         now = now.plus(TIMEOUT).plusSeconds(1);
-        List<EventsRouter.Outgoing> out = router.sweepOverdue();
-        out.stream()
-                .map(EventsRouter.Outgoing::countsRetryFor)
-                .filter(java.util.Objects::nonNull)
-                .forEach(charge -> store.retryDelivered(charge.sagaId(), charge.retriesSoFar(), now));
-        return out;
+        return router.sweepOverdue();
     }
 
-    private static EventsRouter.Outgoing onOutcomes(List<EventsRouter.Outgoing> out) {
+    private static SagaMessage onOutcomes(List<SagaMessage> out) {
         return out.stream()
                 .filter(outgoing -> Destination.SECURITY.equals(outgoing.destination()))
                 .findFirst().orElseThrow();
@@ -177,7 +170,7 @@ class VerdictCorrelationTest {
                 + "\",\"version\":1}";
     }
 
-    private JsonNode payload(EventsRouter.Outgoing outgoing) throws Exception {
+    private JsonNode payload(SagaMessage outgoing) throws Exception {
         return mapper.readTree(outgoing.payload());
     }
 }

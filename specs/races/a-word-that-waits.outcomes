@@ -6,7 +6,7 @@ the part again — and the relay may send the first word at any moment after tha
 it. Nothing orders the two, and the saga must come out of it having decided once. 
 
 search: exhaustive — every schedule this transport allows was walked
-distinct end states: 5
+distinct end states: 3
 
 [A]
     identity was told: [PORTAL_CONTENT_PURGED]
@@ -15,31 +15,15 @@ distinct end states: 5
     rows: the portal holds nothing at all
 
 [B]
-    identity was told: []
-    the parts confirmed: {alice/collections=0, alice/comments=1, alice/memes=1}
-    still on the wire: []
-    rows:
-      meme alice's meme by alice RESERVED
-      comment alice's own comment under somebody's meme by alice RESERVED
-
-[C]
     identity was told: [PORTAL_CONTENT_PURGED]
     the parts confirmed: {alice/collections=0, alice/comments=0, alice/memes=1}
     still on the wire: []
     rows: the portal holds nothing at all
 
-[D]
+[C]
     identity was told: [PORTAL_CONTENT_PURGED]
     the parts confirmed: {alice/collections=0, alice/comments=1, alice/memes=0}
     still on the wire: []
     rows: the portal holds nothing at all
-
-[E]
-    identity was told: []
-    the parts confirmed: {}
-    still on the wire: []
-    rows:
-      meme alice's meme by alice
-      comment alice's own comment under somebody's meme by alice
 
 every law held on every schedule walked

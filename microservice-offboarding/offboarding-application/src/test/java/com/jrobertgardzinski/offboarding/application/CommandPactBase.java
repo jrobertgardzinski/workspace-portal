@@ -8,10 +8,11 @@ import java.util.UUID;
 
 /**
  * The REAL command-producing paths, shared by the provider tests: a deletion fact (and then a
- * participant's confirmation, or a sweep that gives up) goes through the router, and what it
- * answers with is the payload the participants' pacts are verified against — never hand-written
- * JSON. All three of the saga's commands are produced here by driving the router to the point
- * where it genuinely sends them.
+ * participant's confirmation, or a sweep that gives up) goes through the router, and what the case
+ * says in its scenario's transaction — spelt by {@link SagaMessages}, exactly as the outbox
+ * adapter spells it in production — is the payload the participants' pacts are verified against,
+ * never hand-written JSON. All three of the saga's commands are produced here by driving the
+ * router to the point where it genuinely sends them.
  */
 public final class CommandPactBase {
 
@@ -52,7 +53,7 @@ public final class CommandPactBase {
                         + "\"policy\":{\"memes\":\"KEEP_POPULAR_ANONYMIZED:100\","
                         + "\"comments\":\"ANONYMIZE_AUTHOR\"},"
                         + "\"version\":1}");
-        List<EventsRouter.Outgoing> out = List.of();
+        List<SagaMessage> out = List.of();
         for (String topic : RouterFixture.PARTICIPANT_BY_TOPIC.keySet()) {
             out = fixture.router.handle(Source.participant(RouterFixture.PARTICIPANT_BY_TOPIC.get(topic)), confirmation());
         }
@@ -79,7 +80,7 @@ public final class CommandPactBase {
     }
 
     /** The one event on the participants' topic — the commands and the verdict travel together. */
-    private static String onCommands(List<EventsRouter.Outgoing> out) {
+    private static String onCommands(List<SagaMessage> out) {
         return out.stream()
                 .filter(outgoing -> Destination.PARTICIPANTS.equals(outgoing.destination()))
                 .findFirst().orElseThrow(() -> new IllegalStateException(

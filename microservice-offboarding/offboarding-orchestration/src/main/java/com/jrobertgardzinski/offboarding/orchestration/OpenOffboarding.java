@@ -1,6 +1,7 @@
 package com.jrobertgardzinski.offboarding.orchestration;
 
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 
 import java.time.Clock;
@@ -19,14 +20,20 @@ import java.util.function.Supplier;
  * cannot be placed (the address, the fact's id, identity's saga id when there is one) together,
  * so a refusal names every one of them; then the person's choices about their content; then the
  * user id the participants know them by.
+ *
+ * <p>What the case says when it opens — the mark to the participants, or the verdict when there is
+ * nobody to command — is said here, inside the transaction that opened it, so the words and the
+ * saga row commit together or not at all.
  */
 public final class OpenOffboarding extends AllOrNothing<OpenOffboarding.Input, OpenOffboarding.Result> {
 
     private final BeginOffboarding begin;
+    private final SagaAnnouncer announcer;
     private final Clock clock;
 
-    public OpenOffboarding(BeginOffboarding begin, Clock clock) {
+    public OpenOffboarding(BeginOffboarding begin, SagaAnnouncer announcer, Clock clock) {
         this.begin = begin;
+        this.announcer = announcer;
         this.clock = clock;
     }
 
@@ -46,12 +53,12 @@ public final class OpenOffboarding extends AllOrNothing<OpenOffboarding.Input, O
 
     public sealed interface Result {
 
-        /** The participants are to mark the person's content. */
+        /** The participants have been commanded to mark the person's content. */
         record PurgeCommanded(UUID sagaId, UUID userId, String email, Optional<String> policy, String initiatedBy)
                 implements Result {
         }
 
-        /** No participant is configured: nothing to purge, and this call closed the case. */
+        /** No participant is configured: nothing to purge, this call closed the case and said so. */
         record PurgedAtOnce(UUID sagaId, String email, Optional<UUID> securitySagaId) implements Result {
         }
 
@@ -89,11 +96,16 @@ public final class OpenOffboarding extends AllOrNothing<OpenOffboarding.Input, O
         BeginOffboarding.Begun begun = begin.execute(factId, email, policy.orElse(null),
                 securitySagaId.orElse(null), initiatedBy, userId, Instant.now(clock));
         if (!begun.nothingToPurge()) {
+            // a replayed fact commands again, as it always did: the participants are idempotent,
+            // and a mark that never arrived the first time is exactly what a replay is for
+            announcer.commandMark(begun.sagaId(), userId, policy.orElse(null), initiatedBy);
             return new Result.PurgeCommanded(begun.sagaId(), userId, email, policy, initiatedBy);
         }
-        return begun.completedNow()
-                ? new Result.PurgedAtOnce(begun.sagaId(), email, securitySagaId)
-                : new Result.NothingToAnnounce(begun.sagaId(), email);
+        if (begun.completedNow()) {
+            announcer.announcePurged(begun.sagaId(), userId, email, securitySagaId.orElse(null));
+            return new Result.PurgedAtOnce(begun.sagaId(), email, securitySagaId);
+        }
+        return new Result.NothingToAnnounce(begun.sagaId(), email);
     }
 
     private static <T> T read(Supplier<T> candidate, List<String> refusals) {

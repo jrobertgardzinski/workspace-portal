@@ -1,7 +1,6 @@
 package com.jrobertgardzinski.offboarding.domain;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -15,10 +14,12 @@ import java.util.UUID;
  * duplicates a fact of life — and the STARTED→COMPLETED update is the once-latch: exactly one
  * call learns it completed.
  *
- * <p>Finishing a saga does NOT mean its outcome reached the broker: the mini-outbox flag
- * ({@code outcome_announced}) is set separately, by the caller, only after a successful publish
- * — and {@link #unannouncedOutcomes} is how the sweeper finds what still owes the world an
- * announcement.
+ * <p>What the saga SAYS is not this port's business. Until 2026-11-28 it was half of it: finishing
+ * a saga did not mean its outcome had reached the broker, so the store kept a mini-outbox flag
+ * ({@code outcome_announced}) that the transport set after a proven publish, and the sweeper asked
+ * the store for whatever was still owed. Every word the saga says now goes into a real outbox in
+ * the SAME transaction as the change it announces ({@code SagaAnnouncer}, in offboarding-usecase),
+ * so a finished saga cannot owe an announcement any more and there is nothing left to ask here.
  */
 public interface SagaStore {
 
@@ -93,51 +94,76 @@ public interface SagaStore {
      * had just been sent: the purge then ran AFTER the failure was announced, leaving the leaver
      * with an account, an apology, and no content.
      *
-     * <p>Returning a {@link Retry} does NOT touch the counter — an attempt counts only once the
-     * re-commanded purge demonstrably reached the broker, which the caller reports via
-     * {@link #retryDelivered} (the same delivered-first discipline as the outcome outbox). A dead
-     * broker can therefore never burn the retries: every sweep hands back the same candidates
-     * until one of the re-commands actually lands. Sweeping twice moves nothing twice.
+     * <p>Returning a {@link Retry} does NOT touch the counter — the attempt is charged by
+     * {@link #retryDelivered}, which the caller makes in the same transaction as the re-command
+     * itself. A sweep that does not commit has therefore charged nothing, and the next one hands
+     * back the same candidates. Sweeping twice moves nothing twice.
+     *
+     * <p>A case whose participants have not been ASKED yet ({@code unasked}) is neither: not
+     * re-commanded, not given up on. Its mark is committed and still waiting to leave the outbox,
+     * so the participant's silence is not silence yet, and the case stays STARTED and overdue for
+     * the next pass to ask about again. Without that, a sweep could give up on a case whose
+     * re-command a dead process had left in the outbox: the compensation went out at once, the
+     * stranded mark after it, and the participants hid the content again after the portal had
+     * told identity it failed (races, {@code a-sweep-that-fails}, 2026-12-05).
      */
-    SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at);
+    SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at, Unasked unasked);
+
+    /** The same, for a caller with no outbox to ask: every case has been asked. */
+    default SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at) {
+        return sweepOverdue(cutoff, maxRetries, at, Unasked.NOBODY);
+    }
 
     /**
-     * The retry counter's second half: the re-commanded purge reached the broker, so the attempt
-     * counts against maxRetries now — and only now. A no-op unless the saga is still STARTED.
+     * Whether a case's mark is committed and still waiting to leave, so its participants have not
+     * heard it yet. Whoever holds the outbox answers (the {@code SagaAnnouncer}'s adapter); the
+     * store only refuses to judge such a case.
+     */
+    @FunctionalInterface
+    interface Unasked {
+
+        /** Every mark has left: the store judges every overdue case. */
+        Unasked NOBODY = (sagaId, userId) -> false;
+
+        /** @param userId the leaver, or null for a case opened before the id travelled */
+        boolean stillWaiting(UUID sagaId, UUID userId);
+    }
+
+    /**
+     * The retry counter's second half: the re-commanded purge has been handed to the outbox in the
+     * transaction this call runs in, so the attempt counts against maxRetries now. The name is
+     * older than that: until 2026-11-28 the transport called this once the broker had ACCEPTED the
+     * re-command, which kept a dead broker from burning the retries. The outbox now makes a
+     * committed command as good as sent, so the charge goes with the command, and a sweep that does
+     * not commit has neither sent nor charged anything. A no-op unless the saga is still STARTED.
      * It also stamps {@code at} on the saga, which is what gives the participant its budget: the
      * overdue clock of {@link #sweepOverdue} restarts from this moment, so the next re-command —
      * or the capitulation — cannot happen before the whole purge timeout has passed since the
      * participant was last asked. The stamp is the CALLER's instant, from the same clock the
      * cutoff is derived from; a second clock (the database's) would put skew straight into that
      * budget. Returns whether the counter actually moved — false for the no-op on a finished or
-     * unknown saga — so the caller's retries-delivered metric counts charges, never no-ops.
+     * unknown saga — so the caller re-commands, and meters, only what it charged.
      *
      * <p>{@code retriesSoFar} is the counter the sweep handed out with the candidate
      * ({@link Retry#retriesSoFar}), and the charge only applies while the row still reads that
      * way. An increment with no such condition is one charge PER SWEEPER: nothing stops two
-     * sweeps (two pods mid-rollout, say) from selecting the same overdue saga and both reporting
-     * their re-command delivered, and the counter then runs 0 → 2 in a round the budget sized for
-     * one. Half the retries a case is supposed to get, spent silently, and no later pass can tell
-     * the number is wrong. The duplicate COMMAND is free — participants are idempotent — so what
-     * has to be exactly-once is the charge, not the send.
+     * sweeps (two pods mid-rollout, say) from selecting the same overdue saga and both charging
+     * it, and the counter then runs 0 → 2 in a round the budget sized for one. Half the retries a
+     * case is supposed to get, spent silently, and no later pass can tell the number is wrong.
+     * The sweeper that loses the charge has nothing to say either: the winner's re-command is
+     * already in the outbox.
      */
     boolean retryDelivered(UUID sagaId, int retriesSoFar, Instant at);
 
-    /** The outbox's second half: the saga's outcome reached the broker, remember that. */
-    void markAnnounced(UUID sagaId);
-
     /**
-     * Finished sagas still owing their outcome, untouched since before {@code olderThan} — the
-     * age guard keeps the sweeper from double-publishing outcomes that are merely in flight.
-     */
-    List<PendingOutcome> unannouncedOutcomes(Instant olderThan);
-
-    /**
-     * PII retention: drop finished-and-announced sagas (and their confirmations) untouched since
-     * before {@code olderThan}; returns how many sagas went. Deleting a saga also forgets its
-     * fact_id, so a replay of a very old fact would fork a fresh saga for an account that no
-     * longer exists — accepted, because Kafka's upstream retention is far shorter than this
-     * threshold and such a replay cannot reach us in practice.
+     * PII retention: drop finished sagas (and their confirmations) untouched since before
+     * {@code olderThan}; returns how many sagas went. Finished is enough: the outcome left in the
+     * outbox row the finishing transaction wrote, which carries its own copy of everything it
+     * says, so the saga row owes the world nothing by then. (Until 2026-11-28 this also demanded
+     * the announced mark, which a saga only earned once the transport had proven the publish.)
+     * Deleting a saga also forgets its fact_id, so a replay of a very old fact would fork a fresh
+     * saga for an account that no longer exists — accepted, because Kafka's upstream retention is
+     * far shorter than this threshold and such a replay cannot reach us in practice.
      */
     int deleteFinishedBefore(Instant olderThan);
 }

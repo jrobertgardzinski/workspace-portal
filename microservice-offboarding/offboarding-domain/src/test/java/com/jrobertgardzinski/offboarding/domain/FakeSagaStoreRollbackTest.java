@@ -36,7 +36,6 @@ class FakeSagaStoreRollbackTest {
             // the last confirmation completes the case, and the step after it fails
             assertTrue(store.confirm(leaver, first, "comments", QUORUM, T0.plusSeconds(1))
                     .orElseThrow().completedSaga());
-            store.markAnnounced(first);
             store.start(opening(laterFact, "someone@example.com", UUID.randomUUID()), T0.plusSeconds(1));
             throw new IllegalStateException("the step after it failed");
         }));
@@ -45,7 +44,6 @@ class FakeSagaStoreRollbackTest {
         assertEquals(1, store.all().size(), "a case opened in a transaction that rolled back was never opened");
         assertEquals("STARTED", after.state, "a completion that rolled back never happened");
         assertEquals(Set.of("memes"), after.confirmed, "and neither did the confirmation that made it");
-        assertEquals(false, after.announced);
         assertEquals(T0, after.updatedAt);
         assertTrue(store.confirm(leaver, first, "comments", QUORUM, T0.plusSeconds(2)).orElseThrow().completedSaga(),
                 "the redelivered confirmation completes the case it found still waiting");

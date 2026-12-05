@@ -1,10 +1,8 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
 import com.jrobertgardzinski.closure.ClosureInitiator;
-import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.Opening;
-import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.domain.Retry;
 import com.jrobertgardzinski.offboarding.domain.SweepResult;
@@ -215,7 +213,7 @@ public class JdbcSagaStore implements SagaStore {
     }
 
     @Override
-    public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at) {
+    public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at, Unasked unasked) {
         List<Retry> retries = new ArrayList<>();
         List<Compensated> compensated = new ArrayList<>();
         try (Connection connection = dataSource.getConnection()) {
@@ -243,12 +241,17 @@ public class JdbcSagaStore implements SagaStore {
                 }
             }
             for (Overdue saga : overdue) {
+                if (unasked.stillWaiting(saga.id(), saga.userId())) {
+                    // its mark is committed and has not left the outbox: the participant has not
+                    // heard it, so its silence proves nothing yet. Neither charged nor given up
+                    // on — the next pass asks again (see SagaStore#sweepOverdue)
+                    continue;
+                }
                 if (saga.retriesSoFar() < maxRetries) {
                     // participants are idempotent, so re-commanding costs nothing — hand the
-                    // candidate back WITHOUT counting: the attempt is charged by retryDelivered()
-                    // only after the resent PURGE_USER_CONTENT demonstrably reached the broker.
-                    // Counting here would let a dead broker burn all retries without a single
-                    // command on the wire, and the saga would compensate having never re-asked.
+                    // candidate back WITHOUT counting: the attempt is charged by retryDelivered(),
+                    // in the transaction that commits the resent PURGE_USER_CONTENT with it.
+                    // Counting here would charge a sweep whose re-command never committed.
                     // The stored policy rides along so the re-command repeats the original
                     retries.add(new Retry(saga.id(), saga.email(), saga.policy(),
                             saga.initiatedBy(), saga.retriesSoFar(), saga.userId()));
@@ -276,16 +279,16 @@ public class JdbcSagaStore implements SagaStore {
 
     @Override
     public boolean retryDelivered(UUID sagaId, int retriesSoFar, Instant at) {
-        // the delivered-first discipline (see SagaStore): only a re-command the broker ACCEPTED
-        // moves the counter, so the state guard keeps a late delivery off a finished saga.
-        // updated_at moves with it, and it now MATTERS: the sweep's overdue clock runs from this
+        // the charge goes with the re-command (see SagaStore): only a sweep that commits the
+        // re-command moves the counter, and the state guard keeps it off a finished saga.
+        // updated_at moves with it, and it MATTERS: the sweep's overdue clock runs from this
         // stamp, so it is the participant's budget for the command just sent. That is why the
         // stamp is the caller's instant and no longer the database's CURRENT_TIMESTAMP — the
         // cutoff comes from the application clock, and comparing it against a second clock would
         // charge the leaver's content for the skew between them. Only STARTED sagas qualify, so
         // the finished states' age guards never see it. The updated-row count IS the answer:
-        // 0 rows means the no-op on a finished or unknown saga, and the caller's metric must not
-        // count what was never charged.
+        // 0 rows means the no-op on a finished or unknown saga, and the caller must neither
+        // re-command nor meter what was never charged.
         // The retries guard is the second half of that honesty: the charge pays for the round the
         // sweep OFFERED, so it applies only while the counter still reads what that sweep read.
         // The SELECT that finds overdue sagas takes no lock (it does not need one — re-commanding
@@ -306,62 +309,16 @@ public class JdbcSagaStore implements SagaStore {
     }
 
     @Override
-    public void markAnnounced(UUID sagaId) {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement update = connection.prepareStatement(
-                     "UPDATE offboarding_sagas SET outcome_announced = TRUE WHERE id = ?")) {
-            update.setObject(1, sagaId);
-            update.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("could not mark the outcome announced", e);
-        }
-    }
-
-    @Override
-    public List<PendingOutcome> unannouncedOutcomes(Instant olderThan) {
-        List<PendingOutcome> pending = new ArrayList<>();
-        try (Connection connection = dataSource.getConnection()) {
-            try (PreparedStatement select = connection.prepareStatement(
-                    "SELECT id, email, state, security_saga_id, policy, initiated_by, user_id "
-                            + "FROM offboarding_sagas "
-                            + "WHERE state IN ('COMPLETED', 'COMPENSATED') "
-                            + "AND outcome_announced = FALSE AND updated_at < ?")) {
-                select.setTimestamp(1, Timestamp.from(olderThan));
-                try (ResultSet rows = select.executeQuery()) {
-                    while (rows.next()) {
-                        pending.add(new PendingOutcome(rows.getObject(1, UUID.class),
-                                rows.getString(2), rows.getString(3), Set.of(),
-                                rows.getObject(4, UUID.class), rows.getString(5),
-                                rows.getString(6), rows.getObject(7, UUID.class)));
-                    }
-                }
-            }
-            // a failed outcome names the participants that DID purge; fetch them second so the
-            // main query stays a single index-friendly scan
-            List<PendingOutcome> withConfirmations = new ArrayList<>(pending.size());
-            for (PendingOutcome outcome : pending) {
-                withConfirmations.add("COMPENSATED".equals(outcome.state())
-                        ? new PendingOutcome(outcome.sagaId(), outcome.email(), outcome.state(),
-                        confirmedParticipants(connection, outcome.sagaId()),
-                        outcome.securitySagaId(), outcome.policy(), outcome.initiatedBy(),
-                        outcome.userId())
-                        : outcome);
-            }
-            return withConfirmations;
-        } catch (SQLException e) {
-            throw new IllegalStateException("could not read the unannounced outcomes", e);
-        }
-    }
-
-    @Override
     public int deleteFinishedBefore(Instant olderThan) {
-        // autocommit statements, children first: if a later one fails the sagas simply survive
-        // one more pass and the next sweep finishes the job
+        // children first, and inside the sweep's one transaction: if a later statement fails, all
+        // three are taken back and the next sweep does the job again. Finished is enough — the
+        // outcome left in an outbox row with the change that finished the saga, so nothing waits
+        // on this row (outcome_announced, which this used to demand, is no longer written at all)
         try (Connection connection = dataSource.getConnection()) {
             try (PreparedStatement confirmations = connection.prepareStatement(
                     "DELETE FROM offboarding_confirmations WHERE saga_id IN "
                             + "(SELECT id FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
-                            + "AND outcome_announced = TRUE AND updated_at < ?)")) {
+                            + "AND updated_at < ?)")) {
                 confirmations.setTimestamp(1, Timestamp.from(olderThan));
                 confirmations.executeUpdate();
             }
@@ -370,13 +327,13 @@ public class JdbcSagaStore implements SagaStore {
             try (PreparedStatement joiningFacts = connection.prepareStatement(
                     "DELETE FROM offboarding_saga_facts WHERE saga_id IN "
                             + "(SELECT id FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
-                            + "AND outcome_announced = TRUE AND updated_at < ?)")) {
+                            + "AND updated_at < ?)")) {
                 joiningFacts.setTimestamp(1, Timestamp.from(olderThan));
                 joiningFacts.executeUpdate();
             }
             try (PreparedStatement sagas = connection.prepareStatement(
                     "DELETE FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
-                            + "AND outcome_announced = TRUE AND updated_at < ?")) {
+                            + "AND updated_at < ?")) {
                 sagas.setTimestamp(1, Timestamp.from(olderThan));
                 return sagas.executeUpdate();
             }
@@ -528,8 +485,9 @@ public class JdbcSagaStore implements SagaStore {
 
     /**
      * The once-latch: only the update that actually flips STARTED reports completion. Clearing
-     * running_email in the same statement releases the per-email latch atomically, and the
-     * outcome_announced flag deliberately stays FALSE — announcing is the outbox's job.
+     * running_email in the same statement releases the per-email latch atomically. What the
+     * completion announces is not this store's business: the scenario says it, in the outbox, in
+     * this same transaction.
      */
     private static boolean completeStarted(Connection connection, UUID sagaId, Instant at) throws SQLException {
         try (PreparedStatement update = connection.prepareStatement(

@@ -17,12 +17,14 @@ import io.helidon.webserver.WebServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Boots the portal's offboarding orchestrator: the participants come from CONFIGURATION
@@ -41,7 +43,7 @@ import java.util.Map;
  * wait. {@code /alive} (LIVENESS) turns 503 only when a loop thread died or stopped being
  * scheduled for longer than {@code OFFBOARDING_ALIVE_STALL_SEC} (default 240s; floored at
  * {@link #ALIVE_STALL_FLOOR}, the SUM of every block one iteration can spend — the rewind lookup,
- * the readiness probe, the poll, the DATABASE, the flush, the commit and the retry backoff —
+ * the readiness probe, the poll, the DATABASE, the first send, the commit and the retry backoff —
  * plus a margin) — THAT is what an orchestrator's liveness
  * probe restarts; the k3s deployment
  * (HOSTING-K3S.md) is where a genuinely dead loop gets bounced without a human.
@@ -85,9 +87,11 @@ public final class Main {
      *   <li>{@link Database#WORST_BLOCK} — the router's saga reads and writes; ONE such block,
      *       because the first database failure throws out of the pass and the store calls behind
      *       it never run</li>
-     *   <li>{@link KafkaLoop#DELIVERY_TIMEOUT} — {@code flush()} (= {@link KafkaLoop#MAX_BLOCK}
-     *       for a send still waiting on metadata); {@code settleDeliveries} adds nothing, the
-     *       futures are settled by the time it looks at them</li>
+     *   <li>{@link KafkaLoop#MAX_BLOCK} — the first attempt's {@code send()}, handed to the
+     *       producer right after the scenario commits and blocking only while it waits on
+     *       metadata. Until 2026-11-28 this term was {@code flush()} (the same 30s, as
+     *       {@link KafkaLoop#DELIVERY_TIMEOUT}): the loop sent and settled every delivery itself
+     *       before committing the offset, and the outbox does neither on this thread</li>
      *   <li>{@link KafkaLoop#API_TIMEOUT} again — {@code commitSync()}</li>
      *   <li>{@link KafkaLoop#MAX_BACKOFF} — the pause before the retry, paid INSIDE the iteration
      *       that failed</li>
@@ -97,20 +101,21 @@ public final class Main {
             .plus(KafkaLoop.PROBE_TIMEOUT)
             .plus(KafkaLoop.POLL_TIMEOUT)
             .plus(Database.WORST_BLOCK)
-            .plus(KafkaLoop.DELIVERY_TIMEOUT)
+            .plus(KafkaLoop.MAX_BLOCK)
             .plus(KafkaLoop.API_TIMEOUT)
             .plus(KafkaLoop.MAX_BACKOFF);
 
     /**
      * The same accounting for the OTHER loop: the sweeper sleeps its whole interval, reads and
-     * writes the store, flushes what it announced, and backs off if that failed. It has no poll,
-     * no probe and no commit — which is why the consumer, not the sweeper, sets the floor. Both
-     * threads share ONE tolerance ({@code alive()} demands a fresh beat from each), so the floor
-     * has to cover whichever is worse.
+     * writes the store, hands what it said to the producer, and backs off if that failed. It has no
+     * poll, no probe and no commit — which is why the consumer, not the sweeper, sets the floor.
+     * Both threads share ONE tolerance ({@code alive()} demands a fresh beat from each), so the
+     * floor has to cover whichever is worse. (The outbox relay is the third thread, and counts by
+     * being alive only — see {@link KafkaLoop#alive}.)
      */
     static final Duration SWEEPER_WORST_ITERATION = SWEEP_EVERY
             .plus(Database.WORST_BLOCK)
-            .plus(KafkaLoop.DELIVERY_TIMEOUT)
+            .plus(KafkaLoop.MAX_BLOCK)
             .plus(KafkaLoop.MAX_BACKOFF);
 
     /** The /alive stall tolerance's floor, DERIVED from the loops' own clocks (never a magic
@@ -171,14 +176,13 @@ public final class Main {
         // deployment and the next.
         Duration purgeTimeout = SweepOverdue.DEFAULT_PURGE_TIMEOUT;
         int maxPurgeRetries = SweepOverdue.DEFAULT_MAX_RETRIES;
-        Duration republishAfter = SweepOverdue.DEFAULT_REPUBLISH_AFTER;
         Duration retention = SweepOverdue.DEFAULT_RETENTION;
         Duration consumerStall = DEFAULT_CONSUMER_STALL;
         Duration sweeperStall = flooredStall("the sweeper stall tolerance", DEFAULT_SWEEPER_STALL,
                 SWEEP_EVERY);
         // 240s default: it has to sit ABOVE ALIVE_STALL_FLOOR, and the floor is now the honest
         // SUM of one iteration's blocks (rewind lookup 20s + probe 5s + poll 1s + database 40s +
-        // flush 30s + commit 20s + backoff 30s = 146s, plus 25% margin = 183s) rather than the
+        // first send 30s + commit 20s + backoff 30s = 146s, plus 25% margin = 183s) rather than the
         // 2 x max(...) shape that used to under-count it at 100s. The old 120s default was BELOW
         // that honest floor, so every boot would have been silently floored — a default that
         // needs correcting is not a default
@@ -190,31 +194,32 @@ public final class Main {
                 Duration.ofSeconds(longEnv("OFFBOARDING_ALIVE_STALL_SEC",
                         DEFAULT_ALIVE_STALL.toSeconds(), 1, Long.MAX_VALUE)));
 
-        // the one transaction engine: each scenario runs in a transaction the runner opens on it, and
-        // the store, handed the engine's data source, joins that transaction; outside a scenario
-        // (the loop marking what it announced) a store call commits alone, as it always did
-        JdbcTransactions transactions = new JdbcTransactions(Database.migratedDataSource());
-        SagaStore store = new JdbcSagaStore(transactions.dataSource());
-        OrchestrationRunner runner = new OrchestrationRunner(transactions);
+        // the one transaction engine: each scenario runs in a transaction the runner opens on it,
+        // and the store and the outbox, both handed the engine's data source, join that
+        // transaction — so a saga change and everything the case says about it commit together.
+        // The runner gets the engine through the outbox, which adds the one thing the engine
+        // lacks: the first attempt at sending a row, made only once its transaction committed
+        DataSource pool = Database.migratedDataSource();
+        JdbcTransactions transactions = new JdbcTransactions(pool);
+        SagaTopics topics = new SagaTopics(factsTopic, participantByTopic);
         Clock clock = Clock.systemUTC();
+        ObjectMapper mapper = new ObjectMapper();
+        SagaOutbox outbox = new SagaOutbox(pool, transactions, topics, mapper, clock);
+        SagaStore store = new JdbcSagaStore(transactions.dataSource());
         var participants = Map.copyOf(participantByTopic).values().stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
         // the composition root's one watcher: everything that states a fact is handed THIS, and
         // /metrics reads it back out. Swap it for Observations.<Observation>silent() and the service runs
         // unobserved rather than broken — which is the whole point of the port
         ExportedObservations observations = new ExportedObservations();
-        EventsRouter router = new EventsRouter(
-                new OpenOffboarding(new BeginOffboarding(store, participants), clock),
-                new RecordPurgeConfirmation(new RecordConfirmation(store, participants), clock),
-                new SweepOverdueSagas(
-                        new SweepOverdue(store, purgeTimeout, maxPurgeRetries, republishAfter, retention), clock),
-                runner, new ObjectMapper(), clock, observations);
+        EventsRouter router = router(store, participants,
+                new SweepOverdue(store, purgeTimeout, maxPurgeRetries, retention), outbox, clock,
+                mapper, observations);
 
         String bootstrap = System.getenv().getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "").trim();
         KafkaLoop kafkaLoop = null;
         if (!bootstrap.isEmpty()) {
-            kafkaLoop = new KafkaLoop(router, store,
-                    new SagaTopics(factsTopic, participantByTopic), SWEEP_EVERY, observations);
+            kafkaLoop = new KafkaLoop(router, topics, SWEEP_EVERY, outbox, observations);
             kafkaLoop.start(bootstrap);
         }
         KafkaLoop loop = kafkaLoop;
@@ -260,6 +265,23 @@ public final class Main {
         // see participantsOrRefuse)
         System.out.println("offboarding listening on port " + server.port()
                 + " (" + participants.size() + " participants: " + participants + ")");
+    }
+
+    /**
+     * The router over the three scenarios, each speaking through the outbox and each run in a
+     * transaction the outbox's engine opens — so a scenario's saga change and its words commit
+     * together, and the words' first attempt waits for that commit. Package-private so the
+     * transport tests run the chain this class runs instead of assembling a second one.
+     */
+    static EventsRouter router(SagaStore store, Set<String> participants, SweepOverdue sweep,
+                               SagaOutbox outbox, Clock clock, ObjectMapper mapper,
+                               Observations<Observation> observations) {
+        return new EventsRouter(
+                new OpenOffboarding(new BeginOffboarding(store, participants), outbox.announcer(), clock),
+                new RecordPurgeConfirmation(new RecordConfirmation(store, participants),
+                        outbox.announcer(), clock),
+                new SweepOverdueSagas(sweep, outbox.announcer(), clock),
+                new OrchestrationRunner(outbox.transactions()), mapper, observations);
     }
 
     /**
@@ -330,7 +352,7 @@ public final class Main {
             return configured;
         }
         LOG.warn("{} of {}s is below the {}s floor, the SUM of one iteration's blocks (rewind"
-                        + " lookup {}s + broker probe {}s + poll {}s + database {}s + flush {}s"
+                        + " lookup {}s + broker probe {}s + poll {}s + database {}s + first send {}s"
                         + " + commit {}s + max backoff {}s = {}s for the consumer, {}s for the"
                         + " sweeper, plus {}% margin) — an outage legitimately holds an iteration"
                         + " that long, and a smaller tolerance would let /alive restart a pod"
@@ -338,7 +360,7 @@ public final class Main {
                 name, configured.toSeconds(), ALIVE_STALL_FLOOR.toSeconds(),
                 KafkaLoop.API_TIMEOUT.toSeconds(), KafkaLoop.PROBE_TIMEOUT.toSeconds(),
                 KafkaLoop.POLL_TIMEOUT.toSeconds(), Database.WORST_BLOCK.toSeconds(),
-                KafkaLoop.DELIVERY_TIMEOUT.toSeconds(), KafkaLoop.API_TIMEOUT.toSeconds(),
+                KafkaLoop.MAX_BLOCK.toSeconds(), KafkaLoop.API_TIMEOUT.toSeconds(),
                 KafkaLoop.MAX_BACKOFF.toSeconds(), CONSUMER_WORST_ITERATION.toSeconds(),
                 SWEEPER_WORST_ITERATION.toSeconds(), FLOOR_MARGIN_PERCENT,
                 ALIVE_STALL_FLOOR.toSeconds());

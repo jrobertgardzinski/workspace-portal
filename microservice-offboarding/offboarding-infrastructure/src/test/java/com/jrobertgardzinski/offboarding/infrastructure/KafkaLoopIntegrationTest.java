@@ -1,18 +1,17 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
-import com.jrobertgardzinski.offboarding.application.Routers;
+import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.offboarding.domain.Opening;
-import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.domain.SweepResult;
 import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
-import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
+import com.jrobertgardzinski.orchestration.jdbc.JdbcTransactions;
+import com.jrobertgardzinski.outbox.RepublisherSettings;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
 import org.apache.kafka.clients.admin.AdminClient;
@@ -68,13 +67,15 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * {@link KafkaLoop} against a REAL broker (Testcontainers, the same apache/kafka the compose
- * stack runs) — pinning the transport guarantees the unit tests cannot see: the flush-before-
- * commit ordering that makes the outbox honest, the offset moving PAST a dropped poison pill so a
- * restart never replays it, the rewind-and-backoff that survives an infrastructure outage without
- * losing or double-processing records, the sweeper re-announcing an outcome a crash orphaned, and
- * /health's stall detection once a loop stops passing. Saga state lives in the real
- * {@link JdbcSagaStore} over the dev H2 — the same Flyway schema as production, so the
- * outcome_announced outbox column is exercised end to end.
+ * stack runs) — pinning the transport guarantees the unit tests cannot see: what the saga says
+ * reaching the broker through the outbox, the relay delivering a row that a crash or a refusing
+ * broker kept from its first attempt, the offset moving PAST a dropped poison pill so a restart
+ * never replays it, the rewind-and-backoff that survives an infrastructure outage without
+ * losing or double-processing records, and /health's stall detection once a loop stops passing.
+ * Saga state and the outbox live in the real {@link JdbcSagaStore} and {@link SagaOutbox} over
+ * the dev H2 — the same Flyway schema as production — and the router is the one
+ * {@link Main#router} assembles, so each scenario's change and its words share a transaction here
+ * exactly as they do in production.
  *
  * <p>One broker per class (container start dwarfs every test); per-test input topics keep the
  * loops' subscriptions disjoint, and per-test emails keep the shared command/outcome topics
@@ -101,8 +102,19 @@ class KafkaLoopIntegrationTest {
     private static KafkaProducer<String, String> testProducer;
     private static AdminClient admin;
 
+    /**
+     * The relay's dials for these tests: the library's defaults but for the minimum age (a second
+     * instead of the production minute) and the backoff (a second doubling to five), so "the relay
+     * delivers it after all" takes seconds. What the minute is for — never racing a first attempt
+     * still in flight — costs these tests at most a duplicate, and they count no duplicates of it.
+     */
+    private static final RepublisherSettings QUICK_RELAY = new RepublisherSettings(Duration.ofSeconds(1),
+            Duration.ofSeconds(5), SagaOutbox.RETENTION, 500, 4, 500, Duration.ofSeconds(1),
+            Duration.ofSeconds(5), 25);
+
     private final DataSource dataSource = Database.migratedDataSource();
-    private final JdbcSagaStore store = new JdbcSagaStore(dataSource);
+    private final JdbcTransactions engine = new JdbcTransactions(dataSource);
+    private final JdbcSagaStore store = new JdbcSagaStore(engine.dataSource());
     private final List<KafkaLoop> loops = new ArrayList<>();
 
     @BeforeAll
@@ -131,6 +143,7 @@ class KafkaLoopIntegrationTest {
     void cleanSlate() throws Exception {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM offboarding_outbox");
             statement.executeUpdate("DELETE FROM offboarding_confirmations");
             statement.executeUpdate("DELETE FROM offboarding_saga_facts");
             statement.executeUpdate("DELETE FROM offboarding_sagas");
@@ -154,8 +167,10 @@ class KafkaLoopIntegrationTest {
         String commentsTopic = "comments-events-" + run;
         createTopics(facts, memesTopic, commentsTopic,
                 SagaTopics.CONTENT_COMMANDS, SagaTopics.OFFBOARDING_EVENTS);
+        // the sweeper ticks often so the relay does — the relay is what writes down the broker's
+        // acknowledgements — and finds nothing overdue in a five-minute timeout
         startLoop(store, facts, Map.of(memesTopic, "memes", commentsTopic, "comments"),
-                Duration.ofHours(1), new SweepOverdue(store, Duration.ofMinutes(5)));
+                Duration.ofMillis(300), new SweepOverdue(store, Duration.ofMinutes(5)));
 
         produce(facts, email, deletionFact(UUID.randomUUID(), email,
                 ",\"policy\":{\"memes\":\"DELETE_ALL\"}"));
@@ -173,37 +188,44 @@ class KafkaLoopIntegrationTest {
         JsonNode outcome = readMatching(SagaTopics.OFFBOARDING_EVENTS, Set.of(email), 1,
                 GENEROUS, Duration.ZERO).getFirst();
         assertEquals("PORTAL_CONTENT_PURGED", outcome.path("type").asText());
-        awaitTrue("saga COMPLETED and its outcome marked announced", GENEROUS,
-                () -> "COMPLETED".equals(sagaState(email)) && announced(email));
+        // three rows — the mark, the closure, the verdict — each written with the change that
+        // decided it, each acknowledged by the broker and written down as delivered
+        awaitTrue("saga COMPLETED and everything it said delivered", GENEROUS,
+                () -> "COMPLETED".equals(sagaState(email)) && delivered(email) == 3
+                        && owed(email) == 0);
     }
 
-    // --------------------------------------- (b) the outbox: a crash-orphaned outcome resurfaces
+    // ------------------------- (b) the outbox: a row committed and never sent is sent after all
 
     @Test
-    void a_completed_but_unannounced_outcome_is_republished_by_the_sweeper() throws Exception {
+    void a_word_committed_but_never_sent_is_delivered_by_the_relay() throws Exception {
         String run = run();
         String email = "orphan-" + run + "@example.com";
         String facts = "security-events-" + run;
         String memesTopic = "memes-events-" + run;
-        // the crash in the bad window: the saga finished, the outcome never reached the broker —
-        // seeded straight into the store, aged past the republish grace
-        Instant past = Instant.now().minusSeconds(300);
-        UUID sagaId = store.start(UUID.randomUUID(), email, idOf(email), past);
-        store.confirm(null, sagaId, "memes", Set.of("memes"), past);   // by saga id: the precise address
+        // the crash in the bad window: the saga finished and its verdict is a committed row, but
+        // the process died before the first attempt — here, an outbox whose producer never started
+        UUID sagaId = store.start(UUID.randomUUID(), email, idOf(email), Instant.now().minusSeconds(300));
+        SagaOutbox dead = outboxOver(new SagaTopics(facts, Map.of(memesTopic, "memes")));
+        dead.transactions().inTransaction(() -> {
+            store.complete(sagaId, Instant.now());
+            dead.announcer().announcePurged(sagaId, idOf(email), email, null);
+            return null;
+        });
         assertEquals("COMPLETED", sagaState(email));
-        assertFalse(announced(email), "the seed must model the crash BEFORE the announced mark");
+        assertEquals(1, owed(email), "the seed must model the crash BEFORE anything was sent");
 
+        // the restart: the relay finds the row it owes and sends it
         createTopics(facts, memesTopic, SagaTopics.OFFBOARDING_EVENTS);
         startLoop(store, facts, Map.of(memesTopic, "memes"), Duration.ofMillis(300),
-                new SweepOverdue(store, Duration.ofMinutes(5), 3, Duration.ofSeconds(1),
-                        SweepOverdue.DEFAULT_RETENTION));
+                new SweepOverdue(store, Duration.ofMinutes(5)));
 
         JsonNode outcome = readMatching(SagaTopics.OFFBOARDING_EVENTS, Set.of(email), 1,
                 GENEROUS, Duration.ZERO).getFirst();
         assertEquals("PORTAL_CONTENT_PURGED", outcome.path("type").asText(),
-                "the sweeper must re-announce the COMPLETED outcome, not invent another");
-        awaitTrue("the announced mark earned only after the broker got the outcome", GENEROUS,
-                () -> announced(email));
+                "the relay must send the verdict the row holds, not invent another");
+        awaitTrue("the row written down as delivered only after the broker had it", GENEROUS,
+                () -> owed(email) == 0 && delivered(email) == 1);
     }
 
     // ------------------------------- (c) a poison pill drops, and its offset is gone for good
@@ -250,8 +272,14 @@ class KafkaLoopIntegrationTest {
 
     // ------------------- (b2) the outbox stays truthful when the broker REJECTS the outcome
 
+    /**
+     * The one property the outbox library has to trust its host on — that the send reports
+     * {@code confirmed()} only when the broker acknowledged — re-proven where the real producer is,
+     * as memes and comments re-prove it for theirs. It used to be this loop's own promise: the
+     * announced mark, earned only by a send whose future had been checked.
+     */
     @Test
-    void a_rejected_outcome_send_is_never_marked_announced_and_the_sweeper_delivers_after_repair()
+    void a_rejected_outcome_send_stays_owed_and_the_relay_delivers_it_after_repair()
             throws Exception {
         String run = run();
         String email = "toolarge-" + run + "@example.com";
@@ -260,13 +288,13 @@ class KafkaLoopIntegrationTest {
         createTopics(facts, memesTopic, SagaTopics.CONTENT_COMMANDS, SagaTopics.OFFBOARDING_EVENTS);
         try {
             // choke the outcomes topic: max.message.bytes so small NOTHING fits, so every send
-            // fails deterministically with RecordTooLargeException — the failure flush() never
-            // reports and only the checked send futures can see. INSIDE the try: if the alter's
-            // get() fails after the server applied it, the finally still repairs the shared topic
+            // fails deterministically with RecordTooLargeException — a failure flush() never
+            // reports, and only the producer's own completion callback (KafkaDispatch) sees.
+            // INSIDE the try: if the alter's get() fails after the server applied it, the finally
+            // still repairs the shared topic
             outcomesTopicMaxMessageBytes("1");
             startLoop(store, facts, Map.of(memesTopic, "memes"), Duration.ofMillis(300),
-                    new SweepOverdue(store, Duration.ofMinutes(5), 3, Duration.ofSeconds(1),
-                            SweepOverdue.DEFAULT_RETENTION));
+                    new SweepOverdue(store, Duration.ofMinutes(5)));
 
             produce(facts, email, deletionFact(UUID.randomUUID(), email, ""));
             JsonNode command = readMatching(SagaTopics.CONTENT_COMMANDS, Set.of(email), 1,
@@ -274,14 +302,14 @@ class KafkaLoopIntegrationTest {
             UUID sagaId = UUID.fromString(command.path("sagaId").asText());
             produce(memesTopic, email, confirmation(email, sagaId));
 
-            // the saga completes in the store, but its outcome bounces off the broker: the
-            // announced mark may not appear, and no outcome may be readable on the topic
+            // the saga completes in the store, but its outcome bounces off the broker: its row
+            // must stay owed, and no outcome may be readable on the topic
             awaitTrue("saga COMPLETED despite the choked outcomes topic", GENEROUS,
                     () -> "COMPLETED".equals(sagaState(email)));
-            Thread.sleep(3_000);   // several loop passes and sweeps, all failing to deliver
+            Thread.sleep(3_000);   // a first attempt and several relay passes, all refused
             assertEquals("COMPLETED", sagaState(email));
-            assertFalse(announced(email),
-                    "a saga whose outcome never reached the broker must stay unannounced");
+            assertEquals(1, owedOn(SagaTopics.OFFBOARDING_EVENTS, email),
+                    "a verdict that never reached the broker must stay owed");
             assertEquals(0, readMatching(SagaTopics.OFFBOARDING_EVENTS, Set.of(email), 0,
                             Duration.ofSeconds(2), Duration.ofSeconds(2)).size(),
                     "no outcome can have landed on a topic that rejects every record");
@@ -289,64 +317,45 @@ class KafkaLoopIntegrationTest {
             outcomesTopicMaxMessageBytes(null);   // the repair — and cleanup for the other tests
         }
 
-        // with the limit restored the sweeper delivers the owed outcome, and only a REAL
-        // delivery earns the announced mark (the leash covers the sweeper's grown backoff)
+        // with the limit restored the relay delivers the owed outcome, and only a REAL delivery
+        // writes it down (the leash covers the row's grown backoff)
         JsonNode outcome = readMatching(SagaTopics.OFFBOARDING_EVENTS, Set.of(email), 1,
                 Duration.ofSeconds(45), Duration.ZERO).getFirst();
         assertEquals("PORTAL_CONTENT_PURGED", outcome.path("type").asText());
-        awaitTrue("the announced mark settles only after the repair", Duration.ofSeconds(45),
-                () -> announced(email));
+        awaitTrue("the row settles only after the repair", Duration.ofSeconds(45),
+                () -> owed(email) == 0);
     }
 
-    // ------------------- (b3) a dead broker burns no retries: the counter moves on DELIVERY only
+    // ------------- (b3) a retry is charged with its re-command, and the metric counts the charges
 
+    /**
+     * Until 2026-11-28 this case was "a dead broker burns no retries": the counter moved only once
+     * the broker had accepted the re-command, so the sweeper could never capitulate without having
+     * re-asked on the wire. The charge commits with the re-command's outbox row now — the command is
+     * as good as sent — so what is left to pin here is that the two still go together and that the
+     * metric counts exactly the charges the store took: every metered retry has its row, none is
+     * metered twice, none into the void.
+     */
     @Test
-    void an_undeliverable_recommand_burns_no_retries_and_the_saga_never_compensates_prematurely()
+    void a_recommand_is_charged_with_its_row_and_the_metric_counts_exactly_the_charges()
             throws Exception {
         String run = run();
-        String email = "deadair-" + run + "@example.com";
+        String email = "retried-" + run + "@example.com";
         String facts = "security-events-" + run;
         String memesTopic = "memes-events-" + run;
         createTopics(facts, memesTopic, SagaTopics.CONTENT_COMMANDS, SagaTopics.OFFBOARDING_EVENTS);
         // a saga already long overdue when the loop wakes up — the sweeper's case from sweep one
         store.start(UUID.randomUUID(), email, idOf(email), Instant.now().minusSeconds(600));
         long meteredBefore = retriesDeliveredMetric();
-        try {
-            // the commands topic rejects EVERY send (RecordTooLarge — the same deterministic
-            // stand-in for a dead broker as the outcomes-outbox test): sweeps keep offering the
-            // retry but none is ever delivered. Under the old count-on-sweep semantics,
-            // maxRetries=1 would compensate on the second sweep without ONE re-command on the
-            // wire; the delivered-first counter must not move at all
-            topicMaxMessageBytes(SagaTopics.CONTENT_COMMANDS, "1");
-            // a 2s purge timeout, not the 5 minutes the other cases use: the deadline is measured
-            // from the last DELIVERED re-command now, so a delivered retry buys the participant a
-            // whole timeout before the sweeper may decide anything again. With 5 minutes this test
-            // would have to wait out five real minutes for the capitulation below
-            startLoop(store, facts, Map.of(memesTopic, "memes"), Duration.ofMillis(300),
-                    new SweepOverdue(store, Duration.ofSeconds(2), 1, Duration.ofSeconds(1),
-                            SweepOverdue.DEFAULT_RETENTION));
+        // a 2s purge timeout and one retry: the participant stays silent, so one re-command, one
+        // charge, and the capitulation a timeout later
+        startLoop(store, facts, Map.of(memesTopic, "memes"), Duration.ofMillis(300),
+                new SweepOverdue(store, Duration.ofSeconds(2), 1, SweepOverdue.DEFAULT_RETENTION));
 
-            Thread.sleep(4_500);   // several sweeps, every re-command bouncing off the broker
-            assertEquals(0, retriesInDb(email), "an undelivered re-command must not burn a retry");
-            assertEquals(meteredBefore, retriesDeliveredMetric(),
-                    "the retries-delivered metric must not move while nothing was delivered");
-            assertEquals("STARTED", sagaState(email), "the saga must keep waiting for its retry — "
-                    + "compensating with no re-command on the wire is the regression this pins");
-        } finally {
-            topicMaxMessageBytes(SagaTopics.CONTENT_COMMANDS, null);   // repair — and cleanup
-        }
-
-        // with the broker repaired the retry is DELIVERED, and only then counted; the silence
-        // persists, so the honestly-spent counter lets a following sweep capitulate for real
-        // (the long leashes cover the sweeper's grown backoff)
-        readMatching(SagaTopics.CONTENT_COMMANDS, Set.of(email), 1, Duration.ofSeconds(45),
-                Duration.ZERO);
-        awaitTrue("the delivered retry is counted", Duration.ofSeconds(45),
-                () -> retriesInDb(email) >= 1);
-        awaitTrue("with the retries spent and the silence persisting, the saga compensates",
-                Duration.ofSeconds(45), () -> "COMPENSATED".equals(sagaState(email)));
-        // the metric counts exactly the charges the store actually took — no no-ops: every
-        // metered delivery has its row in the database, none metered twice, none into the void
+        readMatching(SagaTopics.CONTENT_COMMANDS, Set.of(email), 1, GENEROUS, Duration.ZERO);
+        awaitTrue("the re-command's charge is in the store", GENEROUS, () -> retriesInDb(email) == 1);
+        awaitTrue("with the retry spent and the silence persisting, the saga compensates",
+                GENEROUS, () -> "COMPENSATED".equals(sagaState(email)));
         awaitTrue("the retries-delivered metric settles on the store's own count",
                 Duration.ofSeconds(10),
                 () -> retriesDeliveredMetric() - meteredBefore == retriesInDb(email));
@@ -482,19 +491,22 @@ class KafkaLoopIntegrationTest {
         // clocks bounded well inside the observed tolerance
         Duration deliveryTimeout = Duration.ofSeconds(2);
         String facts = "security-events-" + run;
-        EventsRouter router = Routers.over(new BeginOffboarding(store, Set.of()),
-                new RecordConfirmation(store, Set.of()),
-                new SweepOverdue(store, Duration.ofMinutes(5)), MAPPER, Clock.systemUTC());
-        KafkaLoop loop = new KafkaLoop(router, store, new SagaTopics(facts, Map.of()),
-                Duration.ofMillis(200),
+        SagaTopics topics = new SagaTopics(facts, Map.of());
+        SagaOutbox outbox = outboxOver(topics);
+        // a purge timeout of a millisecond and a budget nobody exhausts: every tick finds the case
+        // overdue again and re-commands it, so every sweep hands a send to the dead air
+        EventsRouter router = Main.router(store, Set.of(),
+                new SweepOverdue(store, Duration.ofMillis(1), 1_000, SweepOverdue.DEFAULT_RETENTION),
+                outbox, Clock.systemUTC(), MAPPER, Observations.<Observation>silent());
+        KafkaLoop loop = new KafkaLoop(router, topics, Duration.ofMillis(200), outbox,
                 deliveryTimeout, Duration.ofSeconds(1), deliveryTimeout, Duration.ofSeconds(1),
-                com.jrobertgardzinski.observation.Observations.<Observation>silent());
+                Observations.<Observation>silent());
         loop.start("localhost:1");
         loops.add(loop);
 
-        // through 11s of outage the beat never ages past sweep + max.block + the grown backoff
-        // (0.2 + 2 + at most 4s within this window) — a 10s leash the UNBOUNDED producer could
-        // not survive, its first blocked send alone holding the iteration for 60s
+        // through 11s of outage the beat never ages past sweep + max.block (0.2 + 2s) — a 10s leash
+        // the UNBOUNDED producer could not survive, its first blocked send alone holding the
+        // iteration for 60s
         long observeUntil = System.currentTimeMillis() + 11_000;
         while (System.currentTimeMillis() < observeUntil) {
             assertTrue(loop.alive(Duration.ofSeconds(10)),
@@ -502,9 +514,11 @@ class KafkaLoopIntegrationTest {
                             + " pod would not fix the broker");
             Thread.sleep(250);
         }
-        // readiness is allowed — expected, even — to scream through the same outage
-        assertFalse(loop.healthy(Duration.ofHours(1), Duration.ofSeconds(2)),
-                "the sweeper cannot COMPLETE a pass against dead air, so /health reports it");
+        // readiness is allowed — expected, even — to scream through the same outage. It is the
+        // consumer's probe that says so now: the sweeper's pass is the database's, and it completes
+        // — what it said waits in the outbox — where it used to fail on its own undelivered sends
+        assertFalse(loop.healthy(Duration.ofSeconds(3), Duration.ofHours(1)),
+                "the consumer gets no answer from dead air, so /health reports it");
     }
 
     // ------ (h) /health vs SILENCE: a quiet instance must not mistake dead air for good health
@@ -519,14 +533,14 @@ class KafkaLoopIntegrationTest {
         // stamped a COMPLETED pass every second — /health answered 200 straight through an
         // outage it promises to report (the same lie collections' quiet topic used to tell).
         // The sweeper sleeps an hour, so the verdict below is the consumer's alone
-        EventsRouter router = Routers.over(new BeginOffboarding(store, Set.of()),
-                new RecordConfirmation(store, Set.of()),
-                new SweepOverdue(store, Duration.ofMinutes(5)), MAPPER, Clock.systemUTC());
-        KafkaLoop loop = new KafkaLoop(router, store, new SagaTopics(facts, Map.of()),
-                Duration.ofHours(1),
+        SagaTopics topics = new SagaTopics(facts, Map.of());
+        SagaOutbox outbox = outboxOver(topics);
+        EventsRouter router = Main.router(store, Set.of(), new SweepOverdue(store, Duration.ofMinutes(5)),
+                outbox, Clock.systemUTC(), MAPPER, Observations.<Observation>silent());
+        KafkaLoop loop = new KafkaLoop(router, topics, Duration.ofHours(1), outbox,
                 Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofSeconds(2),
                 Duration.ofSeconds(1),   // the seam: 1s of probe patience instead of 5
-                com.jrobertgardzinski.observation.Observations.<Observation>silent());
+                Observations.<Observation>silent());
         loop.start("localhost:1");
         loops.add(loop);
 
@@ -558,8 +572,8 @@ class KafkaLoopIntegrationTest {
         createTopics(facts, SagaTopics.CONTENT_COMMANDS);
         // an already-overdue saga, so the first sweep re-commands it. This is the path that used to
         // go out bare: the consumer propagates the cid of the record it handles, the sweeper had
-        // none to propagate and sent nothing — so a re-command, a capitulation and every
-        // re-announcement were untraceable exactly when an operator is looking for them
+        // none to propagate and sent nothing — so a re-command and a capitulation were
+        // untraceable exactly when an operator is looking for them
         // start() takes the FACT id and hands back the saga's own id — the one the header names
         UUID sagaId = store.start(UUID.randomUUID(), email, idOf(email), Instant.now().minusSeconds(600));
 
@@ -573,8 +587,8 @@ class KafkaLoopIntegrationTest {
         assertNotNull(cid, "a sweeper re-command must carry " + KafkaLoop.CID_HEADER
                 + ": without it the trace dies on the failure path");
         assertEquals("saga-" + sagaId.toString().substring(0, 8), cid,
-                "the id names the SAGA, so a re-announcement repeats it and no address leaks"
-                        + " into the header");
+                "the id names the SAGA, so everything said about one case shares it and no address"
+                        + " leaks into the header");
         assertFalse(cid.contains(email), "the correlation id must never carry personal data");
     }
 
@@ -586,18 +600,23 @@ class KafkaLoopIntegrationTest {
         return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
     }
 
+    /** The chain Main runs — router, outbox, relay — over {@code sagaStore}, started on the broker. */
     private KafkaLoop startLoop(SagaStore sagaStore, String factsTopic,
                                 Map<String, String> participantByTopic, Duration sweepEvery,
                                 SweepOverdue sweep) {
-        Set<String> participants = Set.copyOf(participantByTopic.values());
-        EventsRouter router = Routers.over(new BeginOffboarding(sagaStore, participants),
-                new RecordConfirmation(sagaStore, participants),
-                sweep, MAPPER, Clock.systemUTC(), observations);
-        KafkaLoop loop = new KafkaLoop(router, sagaStore,
-                new SagaTopics(factsTopic, participantByTopic), sweepEvery, observations);
+        SagaTopics topics = new SagaTopics(factsTopic, participantByTopic);
+        SagaOutbox outbox = outboxOver(topics);
+        EventsRouter router = Main.router(sagaStore, Set.copyOf(participantByTopic.values()), sweep,
+                outbox, Clock.systemUTC(), MAPPER, observations);
+        KafkaLoop loop = new KafkaLoop(router, topics, sweepEvery, outbox, observations);
         loop.start(KAFKA.getBootstrapServers());
         loops.add(loop);
         return loop;
+    }
+
+    /** The saga's outbox on this test's database, with the quick relay. */
+    private SagaOutbox outboxOver(SagaTopics topics) {
+        return new SagaOutbox(dataSource, engine, topics, MAPPER, Clock.systemUTC(), QUICK_RELAY);
     }
 
     private void stop(KafkaLoop loop) {
@@ -743,8 +762,38 @@ class KafkaLoopIntegrationTest {
         return querySaga(email, "state").orElse(null);
     }
 
-    private boolean announced(String email) {
-        return querySaga(email, "outcome_announced").map(Boolean::parseBoolean).orElse(false);
+    /** Outbox rows about this person — keyed by their id — still owed. */
+    private int owed(String email) {
+        return outboxCount(email, null, "published_at IS NULL");
+    }
+
+    /** The same, on one topic only. */
+    private int owedOn(String topic, String email) {
+        return outboxCount(email, topic, "published_at IS NULL");
+    }
+
+    /** Outbox rows about this person the broker acknowledged and the relay wrote down. */
+    private int delivered(String email) {
+        return outboxCount(email, null, "published_at IS NOT NULL");
+    }
+
+    private int outboxCount(String email, String topic, String condition) {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM offboarding_outbox WHERE event_key IN (?, ?) AND "
+                             + condition + (topic == null ? "" : " AND topic = ?"))) {
+            statement.setString(1, email);
+            statement.setString(2, idOf(email).toString());
+            if (topic != null) {
+                statement.setString(3, topic);
+            }
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getInt(1);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private int retriesInDb(String email) {
@@ -817,23 +866,13 @@ class KafkaLoopIntegrationTest {
         }
 
         @Override
-        public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at) {
-            return inner.sweepOverdue(cutoff, maxRetries, at);
+        public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at, Unasked unasked) {
+            return inner.sweepOverdue(cutoff, maxRetries, at, unasked);
         }
 
         @Override
         public boolean retryDelivered(UUID sagaId, int retriesSoFar, Instant at) {
             return inner.retryDelivered(sagaId, retriesSoFar, at);
-        }
-
-        @Override
-        public void markAnnounced(UUID sagaId) {
-            inner.markAnnounced(sagaId);
-        }
-
-        @Override
-        public List<PendingOutcome> unannouncedOutcomes(Instant olderThan) {
-            return inner.unannouncedOutcomes(olderThan);
         }
 
         @Override

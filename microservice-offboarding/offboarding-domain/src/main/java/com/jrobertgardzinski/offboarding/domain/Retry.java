@@ -8,9 +8,9 @@ import java.util.UUID;
  * carried none — so the re-command can repeat the original command instead of a bare default.
  *
  * <p>{@code retriesSoFar} is the counter AS THE SWEEP READ IT, and it travels with the candidate
- * so the charge that follows the delivery can name the round it is paying for. The charge used to
- * be a bare increment, which two sweepers offering the same candidate turned into two: the budget
- * a whole case is sized around halved, and nothing ever corrected it.
+ * so the charge that goes out with the re-command can name the round it is paying for. The charge
+ * used to be a bare increment, which two sweepers offering the same candidate turned into two: the
+ * budget a whole case is sized around halved, and nothing ever corrected it.
  */
 public record Retry(UUID sagaId, String email, String policy, String initiatedBy,
                     int retriesSoFar, UUID userId) {

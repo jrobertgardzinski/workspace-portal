@@ -1,12 +1,16 @@
 package com.jrobertgardzinski.offboarding.application;
 
-import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
-import com.jrobertgardzinski.offboarding.application.Destination;
-import com.jrobertgardzinski.offboarding.application.Source;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
+import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
+import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
 import org.junit.jupiter.api.Test;
@@ -16,116 +20,141 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * The mini-outbox, end to end at the router level: finishing a saga does not announce it — the
- * announced mark is earned only when the loop's flush succeeds — so an outcome that never got the
- * mark is re-published by the sweep, and one that did is not. This is what makes the outcome
- * survive a crash between the state flip and the producer flush (the redelivery-after-COMPLETED
- * guarantee).
+ * The outbox, end to end at the router level: what a case says is written in the SAME transaction
+ * as the change it announces, so a change that commits has said its words and a change that rolls
+ * back has said none — the guarantee the outcome needs to survive a crash between the state flip
+ * and the send.
+ *
+ * <p>This test pinned the mini-outbox until 2026-11-28: finishing a saga did not announce it, the
+ * Kafka loop earned the announced mark only after a proven publish, and the sweep re-published
+ * whatever never got the mark. All of that was the transport's, and none of it is left: the
+ * scenarios say their words inside their transaction now, through the {@code SagaAnnouncer} port.
+ * So the store here and the outbox the port writes into are tables of ONE database
+ * ({@link FakeTransactions}), and the runner opens its transactions there — a rollback takes the
+ * saga row and the words back together, as Postgres does in production.
  */
 @Epic("Saga")
 @Feature("Outcome outbox")
 class OutcomeOutboxTest {
 
-    private static final String FACTS = "security-events";
-    private static final Map<String, String> TOPICS = Map.of("memes-events", "memes");
+    private static final String LEAVER = "leaver@example.com";
 
-    private final FakeSagaStore store = new FakeSagaStore();
-    private final EventsRouter router;
+    private final FakeTransactions database = new FakeTransactions();
+    private final FakeSagaStore store = new FakeSagaStore(database);
+    /** What left the outbox, in the order it left: only ever what committed. */
+    private final List<SagaMessage> sent = new ArrayList<>();
+    private final InMemoryOutbox<SagaMessage> outbox = new InMemoryOutbox<>(database, sent::add);
     private Instant now = Instant.parse("2026-07-11T12:00:00Z");
 
-    OutcomeOutboxTest() {
-        Set<String> participants = Set.copyOf(TOPICS.values());
-        router = Routers.over(new BeginOffboarding(store, participants),
-                new RecordConfirmation(store, participants),
-                new SweepOverdue(store, Duration.ofMinutes(2)),
-                new ObjectMapper(),
-                new Clock() {
-                    @Override
-                    public Instant instant() {
-                        return now;
-                    }
+    private EventsRouter routerWith(Set<String> participants) {
+        Clock clock = new Clock() {
+            @Override
+            public Instant instant() {
+                return now;
+            }
 
-                    @Override
-                    public ZoneId getZone() {
-                        return ZoneOffset.UTC;
-                    }
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
 
-                    @Override
-                    public Clock withZone(ZoneId zone) {
-                        return this;
-                    }
-                });
-    }
-
-    private UUID completeASaga() {
-        router.handle(Source.SECURITY, "{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"ACCOUNT_DELETION_REQUESTED\","
-                + "\"email\":\"leaver@example.com\",\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
-        List<EventsRouter.Outgoing> outcome = router.handle(Source.participant("memes"),
-                "{\"type\":\"USER_CONTENT_PURGED\",\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
-        // two events, in this order: the CLOSURE that lets the participants erase for real, then
-        // the single verdict security waits for. The mark was reversible up to this instant
-        assertEquals(2, outcome.size(), "the completing confirmation closes the saga and announces it");
-        assertEquals(Destination.PARTICIPANTS, outcome.get(0).destination());
-        assertTrue(outcome.get(0).payload().contains("\"" + EventsRouter.ERASE_COMMAND + "\""));
-        assertEquals(Destination.SECURITY, outcome.get(1).destination());
-        return outcome.get(1).announcesSaga();
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+        RenderingAnnouncer announcer = new RenderingAnnouncer(outbox::append);
+        return new EventsRouter(
+                new OpenOffboarding(new BeginOffboarding(store, participants), announcer, clock),
+                new RecordPurgeConfirmation(new RecordConfirmation(store, participants), announcer, clock),
+                new SweepOverdueSagas(new SweepOverdue(store, Duration.ofMinutes(2)), announcer, clock),
+                new OrchestrationRunner(database), new ObjectMapper());
     }
 
     @Test
-    void an_unannounced_completion_is_republished_by_the_sweep() {
-        UUID sagaId = completeASaga();
-        // the crash: the outcome above never reached the broker, so nobody marked it announced
-        now = now.plus(SweepOverdue.DEFAULT_REPUBLISH_AFTER).plusSeconds(1);
-        List<EventsRouter.Outgoing> swept = router.sweepOverdue();
-        // the PAIR is re-published, not just the verdict: the two went out together and are
-        // withheld together, so an unannounced outcome means the closure may be missing too — and
-        // a closure nobody repeats leaves the leaver's content hidden but never erased
-        assertEquals(2, swept.size(), "the sweep owes the world this closure AND this outcome");
-        assertEquals(Destination.PARTICIPANTS, swept.get(0).destination());
-        assertTrue(swept.get(0).payload().contains("\"" + EventsRouter.ERASE_COMMAND + "\""));
-        assertEquals(sagaId, swept.get(0).partOfSaga(),
-                "the re-commanded closure shares the outcome's fate at the outbox");
-        assertEquals(Destination.SECURITY, swept.get(1).destination());
-        assertTrue(swept.get(1).payload().contains("\"PORTAL_CONTENT_PURGED\""));
-        assertEquals(sagaId, swept.get(1).announcesSaga(),
-                "the re-published outcome names its saga so the loop can settle the mark");
+    void the_closure_and_the_verdict_commit_with_the_completion() {
+        EventsRouter router = routerWith(Set.of("memes"));
+        router.handle(Source.SECURITY, fact());
+        router.handle(Source.participant("memes"), confirmation());
+
+        // three words, in this order: the mark that opened the case, then the CLOSURE that lets
+        // the participants erase for real, then the single verdict security waits for. The mark
+        // was reversible up to the instant the last two were written
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, SagaMessages.ERASE_COMMAND, "PORTAL_CONTENT_PURGED"),
+                types(), "the completing confirmation closes the saga and announces it");
+        assertEquals("COMPLETED", store.all().getFirst().state);
     }
 
     @Test
-    void a_marked_outcome_is_never_republished() {
-        UUID sagaId = completeASaga();
-        store.markAnnounced(sagaId);   // what the loop does right after a successful flush
-        now = now.plus(SweepOverdue.DEFAULT_REPUBLISH_AFTER).plusSeconds(1);
-        assertEquals(List.of(), router.sweepOverdue());
+    void a_completion_that_rolls_back_has_said_nothing() {
+        EventsRouter router = routerWith(Set.of("memes"));
+        router.handle(Source.SECURITY, fact());
+        int afterTheMark = sent.size();
+
+        // the crash in the bad window, moved where it can no longer hurt: the transaction that
+        // completes the saga dies before its commit, and takes its words with it
+        database.failBeforeCommit();
+        assertThrows(FakeTransactions.InjectedFailure.class,
+                () -> router.handle(Source.participant("memes"), confirmation()));
+        assertEquals(afterTheMark, sent.size(), "a word left a transaction that never committed");
+        assertEquals("STARTED", store.all().getFirst().state, "and the completion went with it");
+
+        // the broker redelivers the confirmation it was never acknowledged for, and the case
+        // completes — saying its two words exactly once
+        router.handle(Source.participant("memes"), confirmation());
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, SagaMessages.ERASE_COMMAND, "PORTAL_CONTENT_PURGED"),
+                types());
     }
 
     @Test
-    void a_fresh_unannounced_outcome_waits_out_the_age_guard() {
-        completeASaga();
-        now = now.plus(SweepOverdue.DEFAULT_REPUBLISH_AFTER).minusSeconds(1);
-        assertEquals(List.of(), router.sweepOverdue(),
-                "an outcome merely in flight must not double just because a sweep ran");
+    void a_finished_case_is_never_announced_again() {
+        EventsRouter router = routerWith(Set.of("memes"));
+        router.handle(Source.SECURITY, fact());
+        router.handle(Source.participant("memes"), confirmation());
+        int finished = sent.size();
+
+        // the sweep used to re-publish any finished case the transport had not marked; there is
+        // no such case any more, so however late it comes it has nothing to say about this one
+        now = now.plus(Duration.ofHours(1));
+        router.sweepOverdue();
+
+        assertEquals(finished, sent.size(), "the sweep said something about a case that was settled");
     }
 
     @Test
     void the_instantly_clean_outcome_rides_the_same_outbox() {
-        EventsRouter bare = Routers.over(new BeginOffboarding(store, Set.of()),
-                new RecordConfirmation(store, Set.of()),
-                new SweepOverdue(store, Duration.ofMinutes(2)),
-                new ObjectMapper(), Clock.fixed(now, ZoneOffset.UTC));
-        List<EventsRouter.Outgoing> out = bare.handle(Source.SECURITY,
-                "{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"ACCOUNT_DELETION_REQUESTED\","
-                        + "\"email\":\"leaver@example.com\",\"userId\":\"" + RouterFixture.idOf("leaver@example.com") + "\",\"version\":1}");
-        assertEquals(store.all().get(0).id, out.get(0).announcesSaga(),
-                "even the no-participants shortcut owes its announced mark to the outbox");
+        EventsRouter bare = routerWith(Set.of());
+
+        database.failBeforeCommit();
+        assertThrows(FakeTransactions.InjectedFailure.class, () -> bare.handle(Source.SECURITY, fact()));
+        assertEquals(List.of(), types(), "even the no-participants shortcut says nothing it did not commit");
+
+        bare.handle(Source.SECURITY, fact());
+        assertEquals(List.of("PORTAL_CONTENT_PURGED"), types(),
+                "and says its verdict with the opening that completed the case");
+    }
+
+    private List<String> types() {
+        return sent.stream().map(SagaMessage::type).toList();
+    }
+
+    private static String fact() {
+        return "{\"id\":\"" + UUID.nameUUIDFromBytes(("fact:" + LEAVER).getBytes()) + "\","
+                + "\"type\":\"ACCOUNT_DELETION_REQUESTED\",\"email\":\"" + LEAVER + "\","
+                + "\"userId\":\"" + RouterFixture.idOf(LEAVER) + "\",\"version\":1}";
+    }
+
+    private static String confirmation() {
+        return "{\"type\":\"USER_CONTENT_PURGED\",\"userId\":\"" + RouterFixture.idOf(LEAVER)
+                + "\",\"version\":1}";
     }
 }

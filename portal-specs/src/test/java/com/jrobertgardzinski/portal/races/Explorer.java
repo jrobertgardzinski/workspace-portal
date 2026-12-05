@@ -316,18 +316,15 @@ public final class Explorer {
                                 walk.portal.wire().unconsumed(step);
                             }
                         }));
-                // an outbox row waits for a relay; a record sent straight to the broker is simply
-                // gone, and what re-issues it is the next sweep
-                boolean hasAnOutbox = ClosureInOneProcess.THROUGH_AN_OUTBOX.test(step.lane());
+                // an outbox row waits for a relay. Every transactional consumer here has one since
+                // 2026-11-28; until then the orchestrator's records went straight to the broker,
+                // and this option LOST them instead, for the next sweep to re-issue
                 options.add(new Option(step.lane() + " " + step
-                        + (hasAnOutbox ? " [it commits and the process dies unsent]"
-                        : " [it commits and what it said is lost]"),
+                        + " [it commits and the process dies unsent]",
                         () -> {
                             walk.failuresLeft--;
                             UnitsOfWork transactions = walk.portal.world().unitsOfWork();
-                            transactions.theNextOne(hasAnOutbox
-                                    ? UnitsOfWork.Ending.COMMITS_AND_SAYS_NOTHING_YET
-                                    : UnitsOfWork.Ending.COMMITS_AND_LOSES_WHAT_IT_SAID);
+                            transactions.theNextOne(UnitsOfWork.Ending.COMMITS_AND_SAYS_NOTHING_YET);
                             walk.portal.wire().run(step);
                             transactions.theNextOne(UnitsOfWork.Ending.COMMITS);
                         }));
@@ -359,14 +356,16 @@ public final class Explorer {
                             walk.portal.sweep();
                             transactions.theNextOne(UnitsOfWork.Ending.COMMITS);
                         }));
+                // the sweeper's words are outbox rows like everybody else's since 2026-11-28: a
+                // death after its commit strands them for the relay instead of losing them
                 options.add(new Option(
-                        "the clock reaches the purge timeout [it commits and what it said is lost]",
+                        "the clock reaches the purge timeout [it commits and the process dies unsent]",
                         () -> {
                             walk.sweepsLeft--;
                             walk.failuresLeft--;
                             UnitsOfWork transactions = walk.portal.world().unitsOfWork();
                             transactions.theNextOne(
-                                    UnitsOfWork.Ending.COMMITS_AND_LOSES_WHAT_IT_SAID);
+                                    UnitsOfWork.Ending.COMMITS_AND_SAYS_NOTHING_YET);
                             walk.portal.sweep();
                             transactions.theNextOne(UnitsOfWork.Ending.COMMITS);
                         }));

@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * runs on and the in-memory double used in its place.
  *
  * <p>The double is not a convenience here: {@code portal-specs} builds the whole portal on it, and
- * its races layer snapshots it, rolls it back and reads its outbox query. Every promise those
+ * its races layer snapshots it and rolls it back. Every promise those
  * depend on was, until now, kept by two classes that only agreed because somebody kept writing
  * "mirrors the JDBC adapter" in a comment. This is that comment, executable.
  *
@@ -210,7 +210,7 @@ public abstract class SagaStoreContractTest {
         assertEquals(List.of(0), second.stream().filter(retry -> retry.sagaId().equals(saga))
                 .map(Retry::retriesSoFar).toList(),
                 "the second sweep found the case on a later round, so merely selecting it spent "
-                        + "one of its retries and a dead broker could burn them all");
+                        + "one of its retries, and a sweep that never committed could burn them all");
     }
 
     @Test
@@ -223,7 +223,7 @@ public abstract class SagaStoreContractTest {
 
         assertTrue(store().retryDelivered(saga, 0, LATER), "the charge did not land");
         assertFalse(store().retryDelivered(saga, 0, LATER),
-                "two sweepers reporting the same re-command both charged it, so the case would "
+                "two sweepers holding the same candidate both charged it, so the case would "
                         + "spend two of its retries on one attempt");
     }
 
@@ -274,62 +274,45 @@ public abstract class SagaStoreContractTest {
                 "the same case was given up on twice, which is two verdicts for one deletion");
     }
 
-    // ---- the outbox half -------------------------------------------------------------------
-
     @Test
-    @DisplayName("a finished case owes its outcome until somebody says it was announced")
-    void a_finished_case_owes_its_outcome() {
+    @DisplayName("a case whose mark has not left yet is neither asked again nor given up on")
+    void an_unasked_case_is_not_judged() {
         String alice = anAddress("alice");
         UUID saga = aCaseFor(alice);
-        assertTrue(store().complete(saga, T0));
+        UUID leaver = idOf(alice);
 
-        assertTrue(owing(saga, LATER), "a finished case owed nothing, so nothing would ever say it");
-        store().markAnnounced(saga);
-        assertFalse(owing(saga, LATER), "the outcome was announced and the case still owes it, so "
-                + "the next sweep would announce it again");
-    }
+        SweepResult held = store().sweepOverdue(LATER, 0, LATER,
+                (sagaId, userId) -> sagaId.equals(saga) && leaver.equals(userId));
 
-    @Test
-    @DisplayName("an outcome is not owed while it is merely in flight")
-    void the_age_guard_holds() {
-        String alice = anAddress("alice");
-        UUID saga = aCaseFor(alice);
-        assertTrue(store().complete(saga, T0));
-
-        assertFalse(owing(saga, T0), "a case that finished this very instant was already counted "
-                + "as owing, which double-publishes every outcome the caller is still sending");
-    }
-
-    @Test
-    @DisplayName("a case still running owes nothing at all")
-    void a_running_case_owes_nothing() {
-        String alice = anAddress("alice");
-        UUID saga = aCaseFor(alice);
-
-        assertFalse(owing(saga, LATER), "a case that has decided nothing was asked to announce it");
-    }
-
-    private boolean owing(UUID saga, Instant olderThan) {
-        return store().unannouncedOutcomes(olderThan).stream()
-                .map(PendingOutcome::sagaId)
-                .anyMatch(saga::equals);
+        assertEquals(List.of(), held.compensated().stream()
+                        .filter(one -> one.sagaId().equals(saga)).toList(),
+                "the case was given up on while its mark still sat in the outbox: the "
+                        + "compensation would leave first and the mark after it");
+        assertEquals(List.of(), retriesIn(store().sweepOverdue(LATER, 2, LATER,
+                        (sagaId, userId) -> sagaId.equals(saga))).stream()
+                        .filter(retry -> retry.sagaId().equals(saga)).toList(),
+                "a case nobody has asked yet was handed back for a re-command, spending its "
+                        + "budget on a silence that is not silence");
+        assertEquals(1, store().sweepOverdue(LATER, 0, LATER).compensated().stream()
+                        .filter(one -> one.sagaId().equals(saga)).count(),
+                "once the mark left, the case was still not given up on: holding it is a pause, "
+                        + "not a pardon");
     }
 
     // ---- retention -------------------------------------------------------------------------
 
     @Test
-    @DisplayName("retention drops what is finished and announced, and keeps everything else")
+    @DisplayName("retention drops what is finished, and keeps everything else")
     void retention_drops_only_what_is_done() {
         String alice = anAddress("alice");
         String bob = anAddress("bob");
         UUID done = aCaseFor(alice);
         assertTrue(store().complete(done, T0));
-        store().markAnnounced(done);
         UUID running = aCaseFor(bob);
 
         int dropped = store().deleteFinishedBefore(LATER);
 
-        assertTrue(dropped >= 1, "a finished and announced case was kept for ever");
+        assertTrue(dropped >= 1, "a finished case was kept for ever");
         assertTrue(store().confirm(idOf(bob), running, "memes", THREE, LATER).isPresent(),
                 "retention took a case that was still running");
     }

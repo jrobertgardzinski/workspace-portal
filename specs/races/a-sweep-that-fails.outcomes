@@ -6,7 +6,7 @@ commits and the process dies before the re-commands and the verdict leave the ou
 clock moved either way. 
 
 search: exhaustive — every schedule this transport allows was walked
-distinct end states: 4
+distinct end states: 6
 
 [A]
     identity was told: [PORTAL_PURGE_FAILED]
@@ -25,6 +25,22 @@ distinct end states: 4
       comment alice's own comment under somebody's meme by alice RESERVED
 
 [C]
+    identity was told: []
+    the parts confirmed: {alice/comments=1, alice/memes=1}
+    still on the wire: [content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections]
+    rows:
+      meme alice's meme by alice RESERVED
+      comment alice's own comment under somebody's meme by alice RESERVED
+
+[D]
+    identity was told: []
+    the parts confirmed: {alice/comments=1, alice/memes=1}
+    still on the wire: [content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections]
+    rows:
+      meme alice's meme by alice RESERVED
+      comment alice's own comment under somebody's meme by alice RESERVED
+
+[E]
     identity was told: [PORTAL_PURGE_FAILED]
     the parts confirmed: {alice/comments=0, alice/memes=1}
     still on the wire: [content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections RESTORE_USER_CONTENT → collections]
@@ -32,7 +48,7 @@ distinct end states: 4
       meme alice's meme by alice
       comment alice's own comment under somebody's meme by alice
 
-[D]
+[F]
     identity was told: [PORTAL_PURGE_FAILED]
     the parts confirmed: {alice/comments=1, alice/memes=0}
     still on the wire: [content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections PURGE_USER_CONTENT → collections, content-commands→collections RESTORE_USER_CONTENT → collections]

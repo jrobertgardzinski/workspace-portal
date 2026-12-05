@@ -2,7 +2,6 @@ package com.jrobertgardzinski.offboarding.usecase;
 
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
-import com.jrobertgardzinski.offboarding.domain.PendingOutcome;
 import com.jrobertgardzinski.offboarding.domain.Retry;
 import com.jrobertgardzinski.offboarding.domain.SweepResult;
 import java.time.Duration;
@@ -10,20 +9,21 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * The sweeper's whole pass, three duties in one sweep. (1) The timeout path with a second wind:
+ * The sweeper's whole pass, two duties in one sweep. (1) The timeout path with a second wind:
  * an overdue saga is re-commanded up to {@code maxRetries} times — the participants are
  * idempotent, so retrying is free — and only then compensated, for the caller to announce the
  * failure. {@code purgeTimeout} is the silence allowed since the participant was last ASKED (the
- * store measures it from the last delivered command, see {@link SagaStore#sweepOverdue}), so the
+ * store measures it from the last charged re-command, see {@link SagaStore#sweepOverdue}), so the
  * whole case may take {@code purgeTimeout x (maxRetries + 1)} before the failure is announced —
  * long enough that every re-command's own retry budget at the participant has expired first.
- * A retry counts only once its re-command was DELIVERED (the caller reports it via
- * {@link SagaStore#retryDelivered}); an unreachable broker therefore burns no retries and can
- * never make the saga capitulate without a single command on the wire. (2) The outbox backlog: finished sagas whose outcome never got its announced mark are
- * handed back for re-publication — aged past {@code republishAfter} so outcomes merely in flight
- * are not doubled (the consumers' idempotence would absorb it anyway). (3) PII retention:
- * finished-and-announced sagas older than {@code retention} are deleted outright. Sweeping twice
- * moves nothing twice.
+ * A retry counts once the caller has charged it ({@link #charge}), in the same transaction as the
+ * re-command it pays for: a pass that does not commit has sent nothing and spent nothing.
+ * (2) PII retention: finished sagas older than {@code retention} are deleted outright. Sweeping
+ * twice moves nothing twice.
+ *
+ * <p>There used to be a third duty between those two: finding the finished sagas whose outcome
+ * had never been marked announced and handing them back for re-publication. Every outcome now
+ * leaves through an outbox written in the transaction that finished the saga, so none can be owed.
  */
 public class SweepOverdue {
 
@@ -32,7 +32,7 @@ public class SweepOverdue {
 
     /**
      * How long a participant may stay silent after it was ASKED — measured from the last command
-     * it actually received, never from the saga's birth.
+     * the saga sent it, never from the saga's birth.
      *
      * <p>This number and {@link #DEFAULT_MAX_RETRIES} are HALF OF A CONTRACT WITH SECURITY, which
      * is why they live together and why {@link #worstCaseDecision()} exists: the whole case takes
@@ -51,19 +51,15 @@ public class SweepOverdue {
     public static final Duration DEFAULT_PURGE_TIMEOUT = Duration.ofSeconds(120);
 
     public static final int DEFAULT_MAX_RETRIES = 3;
-    public static final Duration DEFAULT_REPUBLISH_AFTER = Duration.ofSeconds(30);
     public static final Duration DEFAULT_RETENTION = Duration.ofDays(30);
 
-    /** Everything one pass decided: commands to resend, failures to announce, outcomes to redo. */
-    public record Swept(List<Retry> retries,
-                        List<Compensated> compensated,
-                        List<PendingOutcome> unannounced) {
+    /** Everything one pass decided: the candidates to re-command, and the failures to announce. */
+    public record Swept(List<Retry> retries, List<Compensated> compensated) {
     }
 
     private final SagaStore sagas;
     private final Duration purgeTimeout;
     private final int maxRetries;
-    private final Duration republishAfter;
     private final Duration retention;
 
     /**
@@ -75,22 +71,37 @@ public class SweepOverdue {
     }
 
     public SweepOverdue(SagaStore sagas, Duration purgeTimeout) {
-        this(sagas, purgeTimeout, DEFAULT_MAX_RETRIES, DEFAULT_REPUBLISH_AFTER, DEFAULT_RETENTION);
+        this(sagas, purgeTimeout, DEFAULT_MAX_RETRIES, DEFAULT_RETENTION);
     }
 
-    public SweepOverdue(SagaStore sagas, Duration purgeTimeout, int maxRetries,
-                        Duration republishAfter, Duration retention) {
+    public SweepOverdue(SagaStore sagas, Duration purgeTimeout, int maxRetries, Duration retention) {
         this.sagas = sagas;
         this.purgeTimeout = purgeTimeout;
         this.maxRetries = maxRetries;
-        this.republishAfter = republishAfter;
         this.retention = retention;
     }
 
     public Swept execute(Instant now) {
-        SweepResult overdue = sagas.sweepOverdue(now.minus(purgeTimeout), maxRetries, now);
-        List<PendingOutcome> unannounced = sagas.unannouncedOutcomes(now.minus(republishAfter));
+        return execute(now, SagaStore.Unasked.NOBODY);
+    }
+
+    /**
+     * The same pass, leaving alone every case whose participants have not been asked yet: its mark
+     * is still waiting to leave, so it is neither re-commanded nor given up on until it has.
+     */
+    public Swept execute(Instant now, SagaStore.Unasked unasked) {
+        SweepResult overdue = sagas.sweepOverdue(now.minus(purgeTimeout), maxRetries, now, unasked);
         sagas.deleteFinishedBefore(now.minus(retention));
-        return new Swept(overdue.retries(), overdue.compensated(), unannounced);
+        return new Swept(overdue.retries(), overdue.compensated());
+    }
+
+    /**
+     * Charges one candidate's retry for the round the sweep offered it at, and restarts its
+     * participant's clock at {@code now} — the same instant the pass derived its cutoff from.
+     * The caller re-commands only what this charged: false means another sweeper already paid
+     * for this round (and its re-command is already on its way) or the case finished meanwhile.
+     */
+    public boolean charge(Retry retry, Instant now) {
+        return sagas.retryDelivered(retry.sagaId(), retry.retriesSoFar(), now);
     }
 }
