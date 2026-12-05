@@ -49,7 +49,7 @@ class MemeDeletedContractTest {
     private final DeleteThread deleteThread = mock(DeleteThread.class);
     private final CommentEvents commentEvents = mock(CommentEvents.class);
     private final MemesEventsListener listener = new MemesEventsListener(
-            deleteThread, commentEvents, new ObjectMapper(), NoTransactions.template());
+            deleteThread, commentEvents, new ObjectMapper(), NoTransactions.transactions());
 
     @Pact(consumer = "microservice-comments")
     MessagePact memeDeleted(MessagePactBuilder builder) {

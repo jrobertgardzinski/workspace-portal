@@ -46,7 +46,7 @@ class MemesClosureParticipantTest extends AtomicParticipantContractTest {
             new PurgeUserContent(memes, memes, mock(VoteRepository.class), mock(MemeContentIndex.class),
                     mock(TagRepository.class), mock(MemeEvents.class), mock(PurgePolicyOverride.class),
                     new PurgeRule.Delete()),
-            confirmations, (Observations<Observation>) observed::add, unitOfWork);
+            confirmations, (Observations<Observation>) observed::add, transactions);
 
     @Override
     protected void handle(ClosureCommand command) {

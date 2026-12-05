@@ -96,15 +96,15 @@ public class TestAuthConfig {
 
     /** The MEME_DELETED cascade, minus the broker: scenarios hand the listener a payload
      *  directly (Kafka listeners are disabled in tests, so the real bean is absent). The real
-     *  TransactionTemplate goes in, though — since round 10 the hop's transaction is the listener's,
-     *  and a scenario running it outside one would be testing an arrangement nobody deploys. */
+     *  Transactions go in, though — since round 10 the hop's transaction is the listener's, and a
+     *  scenario running it outside one would be testing an arrangement nobody deploys. */
     @Bean
     public Consumer<String> memesEventsAnnouncer(DeleteThread deleteThread,
                                                  RecordedCommentEvents commentEvents,
                                                  ObjectMapper mapper,
-                                                 TransactionTemplate tx) {
+                                                 com.jrobertgardzinski.orchestration.Transactions transactions) {
         MemesEventsListener listener =
-                new MemesEventsListener(deleteThread, commentEvents, mapper, tx);
+                new MemesEventsListener(deleteThread, commentEvents, mapper, transactions);
         return payload -> listener.receive(payload, null);   // no cid on the direct, broker-less path
     }
 

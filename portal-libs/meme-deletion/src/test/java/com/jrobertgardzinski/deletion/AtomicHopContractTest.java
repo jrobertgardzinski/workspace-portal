@@ -1,18 +1,19 @@
 package com.jrobertgardzinski.deletion;
 
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * The contract for a hop that passes the baton on: the announcement must be made inside the same
- * unit of work as the drop, or a crash between the two loses it for good — nothing in this
+ * transaction as the drop, or a crash between the two loses it for good — nothing in this
  * choreography ever re-derives a lost announcement, because a redelivered event finds an empty
  * thread and deliberately says nothing.
  *
@@ -23,20 +24,29 @@ public abstract class AtomicHopContractTest extends CascadeHopContractTest {
 
     // Single-threaded on purpose, not thread-safe by omission: this whole fixture runs on the
     // JUnit test thread, synchronously, so `inside` only ever answers "is the announcement being
-    // made FROM WITHIN unitOfWork.run()'s step, right now, on this same call stack" — a call-
+    // made FROM WITHIN transactions.inTransaction()'s work, right now, on this same call stack" — a call-
     // ordering question, not a concurrency one.
     private boolean inside;
 
     private final List<String> announced = new ArrayList<>();
     private final List<String> announcedInside = new ArrayList<>();
 
-    /** The hop's unit of work: the subclass hands this to the participant it builds. */
-    protected final UnitOfWork unitOfWork = step -> {
-        inside = true;
-        try {
-            step.run();
-        } finally {
-            inside = false;
+    /** The hop's transactions: the subclass hands these to the participant it builds. */
+    protected final Transactions transactions = new Transactions() {
+        @Override
+        public <T> T inTransaction(Supplier<T> work) {
+            inside = true;
+            try {
+                return work.get();
+            } finally {
+                inside = false;
+            }
+        }
+
+        /** A drop is a write: an announcement made in a read-only transaction is not made inside it. */
+        @Override
+        public <T> T inReadOnlyTransaction(Supplier<T> work) {
+            return work.get();
         }
     };
 
@@ -49,8 +59,8 @@ public abstract class AtomicHopContractTest extends CascadeHopContractTest {
     }
 
     @Test
-    @DisplayName("the announcement is made inside the same unit of work as the drop")
-    void the_announcement_is_made_inside_the_unit_of_work() {
+    @DisplayName("the announcement is made inside the same transaction as the drop")
+    void the_announcement_is_made_inside_the_transaction() {
         givenMemeHas(3);
         handle(memeDeleted());
         assertEquals(List.of(MEME), announcedInside);

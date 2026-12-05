@@ -29,7 +29,7 @@ what it honestly can.
 
 `CascadeHopContractTest` and `AtomicHopContractTest` (test-jar) — what a hop must prove: it is
 idempotent, it drops nothing on an event that names nothing, and, if it announces, it announces
-inside the same unit of work as the drop.
+inside the same transaction as the drop (the kernel's `Transactions` port).
 
 ## What is NOT here
 

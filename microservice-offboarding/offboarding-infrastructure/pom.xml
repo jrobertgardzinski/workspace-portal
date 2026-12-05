@@ -20,6 +20,8 @@
     <artifactId>offboarding-infrastructure</artifactId>
     <properties>
         <offboarding.repo.root>${project.parent.basedir}</offboarding.repo.root>
+        <!-- the one module the framework lives in -->
+        <framework.allowed>true</framework.allowed>
     </properties>
 
     <dependencies>

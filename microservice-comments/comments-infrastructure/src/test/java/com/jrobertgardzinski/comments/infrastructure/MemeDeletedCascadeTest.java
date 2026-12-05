@@ -49,7 +49,7 @@ class MemeDeletedCascadeTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final OutboxTestDatabase db = OutboxTestDatabase.with(kafka);
     private final MemesEventsListener listener = new MemesEventsListener(deleteThread,
-            new KafkaCommentEvents(db.outbox(), mapper), mapper, db.tx());
+            new KafkaCommentEvents(db.outbox(), mapper), mapper, db.transactions());
 
     private void sendSucceeds() {
         when(kafka.send(any(ProducerRecord.class)))

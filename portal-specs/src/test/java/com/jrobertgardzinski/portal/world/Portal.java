@@ -27,7 +27,7 @@ import com.jrobertgardzinski.memes.domain.TagRepository;
 import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.PurgeRule;
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 import com.jrobertgardzinski.voting.VoteDirection;
 
@@ -270,10 +270,10 @@ public final class Portal {
     }
 
     public CommentsDeletionParticipant commentsDeletion(CommentEvents commentEvents,
-                                                        UnitOfWork unitOfWork) {
+                                                        Transactions transactions) {
         return new CommentsDeletionParticipant(
                 new DeleteThread(comments, comments, commentVotes),
-                commentEvents, unitOfWork);
+                commentEvents, transactions);
     }
 
     public CollectionsDeletionParticipant collectionsDeletion() {

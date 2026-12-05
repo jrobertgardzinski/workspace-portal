@@ -69,7 +69,7 @@ class PurgeConfirmationPactProviderTest {
         PurgeCommandsListener listener = new PurgeCommandsListener(
                 mock(MarkUserCommentsForErasure.class), mock(RestoreUserComments.class),
                 mock(PurgeUserComments.class), mock(CommentEvents.class), confirmations,
-                Observations.silent(), new ObjectMapper(), NoTransactions.template());
+                Observations.silent(), new ObjectMapper(), NoTransactions.transactions());
         listener.receive("{\"type\":\"PURGE_USER_CONTENT\","
                 + "\"sagaId\":\"7d9f9e2a-1f0a-4f6e-9a1b-2c3d4e5f6a7b\","
                 + "\"userId\":\"0b7c1c2e-5d3a-4f1b-9e8d-6a5b4c3d2e1f\"}", null);

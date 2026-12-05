@@ -34,7 +34,7 @@
         </dependency>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>unit-of-work</artifactId>
+            <artifactId>orchestration</artifactId>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

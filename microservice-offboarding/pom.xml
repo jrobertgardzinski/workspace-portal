@@ -63,6 +63,8 @@
              the sibling repos' provider tests read the pacts from a path that must not depend on
              which module happens to run the contract tests -->
         <offboarding.repo.root>${project.basedir}</offboarding.repo.root>
+        <!-- only offboarding-infrastructure may depend on a framework; it sets this to true -->
+        <framework.allowed>false</framework.allowed>
     </properties>
 
     <dependencyManagement>
@@ -177,6 +179,37 @@
 
     <build>
         <plugins>
+            <plugin>
+                <!-- the framework lives in infrastructure and nowhere below it (shared todo.md,
+                     section 7): domain, usecase, orchestration and application are plain Java,
+                     so a scenario can be run and tested without a WebServer. Helidon is on the
+                     list beside the other three: it is THIS service's framework, so it is the one
+                     most likely to leak. Only the module that IS the boundary sets
+                     framework.allowed. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.6.3</version>
+                <executions>
+                    <execution>
+                        <id>framework-stays-in-infrastructure</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <skip>${framework.allowed}</skip>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.helidon*</exclude>
+                                        <exclude>io.micronaut*</exclude>
+                                        <exclude>org.springframework*</exclude>
+                                        <exclude>io.quarkus*</exclude>
+                                    </excludes>
+                                    <message>A framework below infrastructure: the layers under it stay plain Java.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- the top-level specs/ dir (one Gherkin file per use case — the entry point into
                  this service) goes onto the test classpath instead of copying the files around;
                  microservice-security's convention -->

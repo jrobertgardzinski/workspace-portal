@@ -59,7 +59,6 @@ import com.jrobertgardzinski.orchestration.test.Estate;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
 import com.jrobertgardzinski.purge.PurgeRule;
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -213,7 +212,9 @@ final class ClosureEstate {
         consume(OFFBOARDING, COMMENTS_EVENTS, post -> offboardingHears(Source.participant(COMMENTS), post));
         consume(OFFBOARDING, COLLECTIONS_EVENTS, post -> offboardingHears(Source.participant(COLLECTIONS), post));
 
-        // ---- memes: its rows, its outbox and its unit of work, all in its database
+        // ---- memes: its rows, its outbox and its transactions, all in its database (a part's
+        // database IS its Transactions: the participant is handed it as production hands it the
+        // engine its scenarios run on)
         FakeTransactions memesDatabase = estate.database(MEMES);
         memes = new FakeMemeRepository(memesDatabase);
         InMemoryOutbox<Post> memesOutbox = new InMemoryOutbox<>(memesDatabase, topics);
@@ -225,7 +226,7 @@ final class ClosureEstate {
                 new FakePurgePolicyOverride(memesDatabase), new PurgeRule.Delete());
         memesParticipant = new MemesClosureParticipant(markMemes, new RestoreUserContent(memes),
                 purgeMemes, confirmationsThrough(memesOutbox, MEMES_EVENTS), Observations.silent(),
-                unitOfWorkIn(memesDatabase));
+                memesDatabase);
         consume(MEMES, CONTENT_COMMANDS, post -> memesParticipant.handle(commandFor(MEMES, post)));
 
         // ---- comments: the saga's participant and the cascade's hop share the rows, the outbox
@@ -236,14 +237,13 @@ final class ClosureEstate {
         InMemoryOutbox<Post> commentsOutbox = new InMemoryOutbox<>(commentsDatabase, topics);
         commentEvents = (memeId, commentIds) -> CommentsDeleted.of(memeId, commentIds).ifPresent(deleted ->
                 commentsOutbox.append(new Post(COMMENTS_EVENTS, memeId, written(deleted.fields()))));
-        UnitOfWork commentsWork = unitOfWorkIn(commentsDatabase);
         markComments = new MarkUserCommentsForErasure(comments, CLOCK);
         purgeComments = new PurgeUserComments(comments, comments, commentVotes, new PurgeRule.Delete());
         commentsParticipant = new CommentsClosureParticipant(markComments,
                 new RestoreUserComments(comments), purgeComments, commentEvents,
-                confirmationsThrough(commentsOutbox, COMMENTS_EVENTS), Observations.silent(), commentsWork);
+                confirmationsThrough(commentsOutbox, COMMENTS_EVENTS), Observations.silent(), commentsDatabase);
         CommentsDeletionParticipant threads = new CommentsDeletionParticipant(
-                new DeleteThread(comments, comments, commentVotes), commentEvents, commentsWork);
+                new DeleteThread(comments, comments, commentVotes), commentEvents, commentsDatabase);
         consume(COMMENTS, CONTENT_COMMANDS, post -> commentsParticipant.handle(commandFor(COMMENTS, post)));
         consume(COMMENTS, MEMES_EVENTS, post -> memeDeleted(post).ifPresent(threads::handle));
 
@@ -388,18 +388,10 @@ final class ClosureEstate {
         }
     }
 
-    /** A participant's confirmations, written into its outbox inside the unit of work that marked. */
+    /** A participant's confirmations, written into its outbox inside the transaction that marked. */
     private static ClosureConfirmations confirmationsThrough(InMemoryOutbox<Post> outbox, String topic) {
         return (sagaId, leaver, reserved) -> outbox.append(new Post(topic, sagaId,
                 written(new ClosureConfirmation(sagaId, leaver, reserved).fields())));
-    }
-
-    /** A participant's unit of work is a transaction in ITS part's database, whichever service that is. */
-    private static UnitOfWork unitOfWorkIn(FakeTransactions database) {
-        return step -> database.inTransaction(() -> {
-            step.run();
-            return null;
-        });
     }
 
     /**

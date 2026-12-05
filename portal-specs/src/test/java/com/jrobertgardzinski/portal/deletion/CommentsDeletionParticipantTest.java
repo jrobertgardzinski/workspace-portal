@@ -32,7 +32,7 @@ class CommentsDeletionParticipantTest extends AtomicHopContractTest {
     private final CommentEvents announcer = (memeId, commentIds) -> announcement(memeId);
 
     private final CommentsDeletionParticipant service = new CommentsDeletionParticipant(
-            new DeleteThread(comments, comments, mock(CommentVotes.class)), announcer, unitOfWork);
+            new DeleteThread(comments, comments, mock(CommentVotes.class)), announcer, transactions);
 
     private int seeded;
 

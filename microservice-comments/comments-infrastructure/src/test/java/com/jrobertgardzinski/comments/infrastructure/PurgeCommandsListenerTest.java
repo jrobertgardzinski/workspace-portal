@@ -62,7 +62,7 @@ class PurgeCommandsListenerTest {
     private final Observations<Observation> observations = observed::add;
     private final PurgeCommandsListener listener = new PurgeCommandsListener(markForErasure,
             restoreUserComments, purgeUserComments, mock(CommentEvents.class), confirmations,
-            observations, new ObjectMapper(), NoTransactions.template());
+            observations, new ObjectMapper(), NoTransactions.transactions());
 
     private final ListAppender<ILoggingEvent> logLines = new ListAppender<>();
 

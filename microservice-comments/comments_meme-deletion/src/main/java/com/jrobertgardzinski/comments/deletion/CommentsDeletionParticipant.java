@@ -5,7 +5,7 @@ import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.deletion.CommentsDeleted;
 import com.jrobertgardzinski.deletion.DeletionOutcome;
 import com.jrobertgardzinski.deletion.MemeDeleted;
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,7 +17,7 @@ import java.util.List;
  * This service's hop of the deletion cascade: a meme went, so its conversation goes, and whoever
  * saved one of those comments is told which ones they were.
  *
- * <p>Both halves are one unit of work. The announcement is not a consequence of dropping a
+ * <p>Both halves are one transaction. The announcement is not a consequence of dropping a
  * thread but of the CASCADE — which is why it is made here and not inside {@link DeleteThread} —
  * and it has to share the drop's fate in both directions: a rollback must take it with it, and a
  * commit must make it durable, because nothing in this choreography ever re-derives a lost
@@ -29,16 +29,16 @@ public class CommentsDeletionParticipant {
 
     private final DeleteThread deleteThread;
     private final CommentEvents commentEvents;
-    private final UnitOfWork unitOfWork;
+    private final Transactions transactions;
 
     public CommentsDeletionParticipant(DeleteThread deleteThread, CommentEvents commentEvents,
-                                       UnitOfWork unitOfWork) {
+                                       Transactions transactions) {
         this.deleteThread = deleteThread;
         this.commentEvents = commentEvents;
-        this.unitOfWork = unitOfWork;
+        this.transactions = transactions;
     }
 
-    /** Drop the meme's thread and, in the same unit of work, name what went. */
+    /** Drop the meme's thread and, in the same transaction, name what went. */
     public DeletionOutcome handle(MemeDeleted memeDeleted) {
         List<String> dropped = dropTheThreadAndAnnounceIt(memeDeleted.memeId());
         return dropped.isEmpty()
@@ -57,15 +57,16 @@ public class CommentsDeletionParticipant {
 
     private List<String> dropTheThreadAndAnnounceIt(String memeId) {
         List<String> dropped = new ArrayList<>();
-        unitOfWork.run(() -> {
+        transactions.inTransaction(() -> {
             dropped.addAll(deleteThread.execute(memeId));
             if (dropped.isEmpty()) {
                 // a meme nobody commented on, or a redelivered MEME_DELETED whose cascade already
                 // ran: an empty COMMENTS_DELETED states no fact a consumer could act on, and the
                 // idempotent cascade would re-emit it on every redelivery — noise on a shared topic
-                return;
+                return null;
             }
             commentEvents.commentsDeleted(memeId, List.copyOf(dropped));
+            return null;
         });
         LOG.info("dropped the comment thread of deleted meme {} ({} comment(s))",
                 memeId, dropped.size());

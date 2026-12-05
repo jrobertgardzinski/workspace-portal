@@ -68,7 +68,7 @@ class PurgeRetriesTest {
     private final MarkUserCommentsForErasure markForErasure = mock(MarkUserCommentsForErasure.class);
     private final PurgeCommandsListener listener = new PurgeCommandsListener(markForErasure,
             mock(RestoreUserComments.class), purgeUserComments, mock(CommentEvents.class),
-            confirmations, Observations.silent(), new ObjectMapper(), NoTransactions.template());
+            confirmations, Observations.silent(), new ObjectMapper(), NoTransactions.transactions());
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final DefaultErrorHandler errorHandler = SagaParticipantConfig.errorHandler(

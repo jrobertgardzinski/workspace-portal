@@ -75,9 +75,9 @@ class CommentsEventsTopicTest {
             mock(MarkUserCommentsForErasure.class), mock(RestoreUserComments.class),
             purgeUserComments, new KafkaCommentEvents(db.outbox(), mapper),
             new PurgeConfirmations(db.outbox(), mapper), Observations.silent(),
-            mapper, db.tx());
+            mapper, db.transactions());
     private final MemesEventsListener cascade = new MemesEventsListener(deleteThread,
-            new KafkaCommentEvents(db.outbox(), mapper), mapper, db.tx());
+            new KafkaCommentEvents(db.outbox(), mapper), mapper, db.transactions());
 
     @BeforeEach
     void sendSucceeds() {

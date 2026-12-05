@@ -122,8 +122,9 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- the transaction port the participants are handed, and UnitsOfWork implements -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>unit-of-work</artifactId>
+            <artifactId>orchestration</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>

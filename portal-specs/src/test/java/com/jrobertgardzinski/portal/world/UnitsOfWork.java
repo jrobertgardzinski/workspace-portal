@@ -1,14 +1,18 @@
 package com.jrobertgardzinski.portal.world;
 
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
- * The portal's transactions in this process — the first {@link UnitOfWork} here that can FAIL.
+ * The portal's transactions in this process — the first {@link Transactions} here that can FAIL.
+ * (Written against the kernel's retired {@code UnitOfWork}; the same engine since 2026-12-05 wears
+ * the port every scenario of the estate runs on, so a participant is handed exactly what it is
+ * handed in production. The name stayed: the laws next door speak of units of work.)
  *
  * <p>Until now this runner handed every participant {@code Runnable::run}: a unit of work that
  * always commits, which is why {@code AtomicClosureParticipant}'s whole reason for existing was
@@ -26,7 +30,7 @@ import java.util.stream.Stream;
  * snapshot, one ending — which is what a participant calling into a use case that opens its own
  * gets from a real transaction manager, and keeps a failure from being half-undone.
  */
-public final class UnitsOfWork implements UnitOfWork {
+public final class UnitsOfWork implements Transactions {
 
     /** How a unit of work ends. */
     public enum Ending {
@@ -147,19 +151,27 @@ public final class UnitsOfWork implements UnitOfWork {
         sending.forEach(record -> record.send().run());
     }
 
-    @Override
+    /** A unit of work that answers nothing: the shape the laws next door write their steps in. */
     public void run(Runnable step) {
+        inTransaction(() -> {
+            step.run();
+            return null;
+        });
+    }
+
+    @Override
+    public <T> T inTransaction(Supplier<T> work) {
         if (depth > 0) {
-            step.run();   // it joins the transaction already running; see the class javadoc
-            return;
+            return work.get();   // it joins the transaction already running; see the class javadoc
         }
         Snapshot before = world.snapshot();
         Ending ending = next;
         next = Ending.COMMITS;
         ran++;
         depth++;
+        T answer;
         try {
-            step.run();
+            answer = work.get();
         } catch (RuntimeException failed) {
             rolledBack++;
             pending.clear();
@@ -188,5 +200,15 @@ public final class UnitsOfWork implements UnitOfWork {
             }
             case COMMITS -> said.forEach(record -> record.send().run());
         }
+        return answer;
+    }
+
+    /**
+     * A read: nothing to roll back and nothing said, so it neither takes a snapshot nor uses up the
+     * ending staged for the next unit of work — a staged failure is meant for a write.
+     */
+    @Override
+    public <T> T inReadOnlyTransaction(Supplier<T> work) {
+        return work.get();
     }
 }

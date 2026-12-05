@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
+import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.deletion.DeletionMessages;
 import com.jrobertgardzinski.deletion.MemeDeleted;
 import org.slf4j.Logger;
@@ -14,7 +15,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The wire end of the cascade's first hop: microservice-memes announces MEME_DELETED on
@@ -22,15 +22,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@link CommentsDeletionParticipant}, which decides what happens to the thread.
  *
  * <p>What is left here is transport and nothing else — the correlation id, the JSON, the
- * "malformed is dropped" rule, and the unit of work the participant runs in. Everything the hop
+ * "malformed is dropped" rule, and the transactions the participant runs in. Everything the hop
  * DECIDES moved to the participant when the cascade became a protocol: that an empty thread is
  * announced to nobody, that a deletion naming no meme is dropped, that the announcement shares
  * the drop's transaction. Those are promises the portal's one-process specs prove against the
  * library's contract, and they were untestable while they lived in a Kafka listener.
  *
- * <p>The transaction is still opened HERE, because a {@code TransactionTemplate} is Spring's and
- * the participant is not Spring's; it is handed over as the {@code UnitOfWork} the contract
- * requires. A failure anywhere inside propagates out of {@code receive}, which is what makes
+ * <p>The transactions are still handed over HERE, because the participant is not Spring's: it
+ * gets the service's {@code Transactions} (the engine every scenario runs on, over Spring's
+ * transaction manager), which is what the contract requires. A failure anywhere inside propagates out of {@code receive}, which is what makes
  * Kafka redeliver the MEME_DELETED so the whole (idempotent) hop runs again.
  */
 @Component
@@ -43,10 +43,9 @@ class MemesEventsListener {
     private final ObjectMapper mapper;
 
     MemesEventsListener(DeleteThread deleteThread, CommentEvents commentEvents, ObjectMapper mapper,
-                        TransactionTemplate tx) {
+                        Transactions transactions) {
         this.mapper = mapper;
-        this.participant = new CommentsDeletionParticipant(deleteThread, commentEvents,
-                step -> tx.executeWithoutResult(status -> step.run()));
+        this.participant = new CommentsDeletionParticipant(deleteThread, commentEvents, transactions);
     }
 
     /**

@@ -60,7 +60,7 @@ class PurgeCommandsListenerTest {
     private final Observations<Observation> observations = observed::add;
     private final PurgeCommandsListener listener = new PurgeCommandsListener(markForErasure,
             restoreUserContent, purgeUserContent, confirmations, observations, new ObjectMapper(),
-            NoTransactions.template());
+            NoTransactions.transactions());
 
     /**
      * BOTH loggers, because the two halves of this path log for different reasons: the adapter

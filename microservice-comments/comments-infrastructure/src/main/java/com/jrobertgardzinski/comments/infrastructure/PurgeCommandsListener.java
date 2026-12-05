@@ -9,6 +9,7 @@ import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
 import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
 import com.jrobertgardzinski.comments.closure.CommentsClosureParticipant;
+import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.comments.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import org.slf4j.Logger;
@@ -18,7 +19,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 
@@ -43,8 +43,8 @@ import java.util.Optional;
  *   <li>the confirmation is no longer fire-and-forget with an ERROR log for consolation —
  *       {@link PurgeConfirmations} writes it into the outbox, in the SAME transaction as the step
  *       it confirms. That transaction is this class's contribution to the participant: it hands it
- *       a {@code TransactionTemplate} wearing the participant's own word for "all of it or none of
- *       it", and the use case's transactional decorator joins it (Spring's default propagation),
+ *       the service's {@code Transactions} (the same engine every scenario runs on, over Spring's
+ *       transaction manager), and the use case's transactional decorator joins it (Spring's default propagation),
  *       exactly as {@link MemesEventsListener} does for the cascade hop next door.</li>
  * </ul>
  */
@@ -62,14 +62,13 @@ class PurgeCommandsListener {
                           PurgeUserComments purgeUserComments, CommentEvents commentEvents,
                           PurgeConfirmations confirmations,
                           Observations<Observation> observations,
-                          ObjectMapper mapper, TransactionTemplate tx) {
+                          ObjectMapper mapper, Transactions transactions) {
         this.mapper = mapper;
         // the SAME CommentEvents the cascade hop next door publishes through: an account closure
         // destroys comments other people saved, and that pointer goes the way it goes when a meme's
         // thread is dropped. Inside this class's transaction, so it shares the delete's fate.
         this.participant = new CommentsClosureParticipant(markForErasure, restoreUserComments,
-                purgeUserComments, commentEvents, confirmations::confirm, observations,
-                step -> tx.executeWithoutResult(status -> step.run()));
+                purgeUserComments, commentEvents, confirmations::confirm, observations, transactions);
     }
 
     /**

@@ -47,7 +47,7 @@ class PurgeConfirmationTopicTest {
         new PurgeCommandsListener(mock(MarkUserCommentsForErasure.class),
                 mock(RestoreUserComments.class), mock(PurgeUserComments.class),
                 mock(CommentEvents.class), confirmations,
-                Observations.silent(), new ObjectMapper(), NoTransactions.template())
+                Observations.silent(), new ObjectMapper(), NoTransactions.transactions())
                 .receive("{\"type\":\"PURGE_USER_CONTENT\",\"sagaId\":\"" + SAGA + "\","
                         + "\"userId\":\"0b7c1c2e-5d3a-4f1b-9e8d-6a5b4c3d2e1f\"}", null);
         // the same mapping the outbox's dispatch performs on the stored row, first attempt or

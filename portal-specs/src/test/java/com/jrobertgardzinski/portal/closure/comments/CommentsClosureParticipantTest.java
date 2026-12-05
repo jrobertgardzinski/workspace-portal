@@ -43,7 +43,7 @@ class CommentsClosureParticipantTest extends AtomicParticipantContractTest {
             new PurgeUserComments(comments, comments, mock(CommentVotes.class), new PurgeRule.Delete()),
             // one service's own axis: what the closure announces to the OTHER services is a
             // portal-level promise and is stated there, in account-closure.feature
-            mock(CommentEvents.class), confirmations, (Observations<Observation>) observed::add, unitOfWork);
+            mock(CommentEvents.class), confirmations, (Observations<Observation>) observed::add, transactions);
 
     @Override
     protected void handle(ClosureCommand command) {

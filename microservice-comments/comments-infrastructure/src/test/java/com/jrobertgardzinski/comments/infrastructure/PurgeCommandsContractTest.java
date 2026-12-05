@@ -63,7 +63,7 @@ class PurgeCommandsContractTest {
     private final PurgeCommandsListener listener = new PurgeCommandsListener(markForErasure,
             mock(RestoreUserComments.class), purgeUserComments, mock(CommentEvents.class),
             new CapturedConfirmations(),
-            Observations.silent(), new ObjectMapper(), NoTransactions.template());
+            Observations.silent(), new ObjectMapper(), NoTransactions.transactions());
 
     @Pact(consumer = "microservice-comments")
     MessagePact purgeCommand(MessagePactBuilder builder) {
@@ -144,7 +144,7 @@ class PurgeCommandsContractTest {
         RestoreUserComments restore = mock(RestoreUserComments.class);
         new PurgeCommandsListener(markForErasure, restore, purgeUserComments,
                 mock(CommentEvents.class), new CapturedConfirmations(), Observations.silent(),
-                new ObjectMapper(), NoTransactions.template())
+                new ObjectMapper(), NoTransactions.transactions())
                 .receive(messages.get(0).contentsAsString(), null);
         verify(restore).execute(any(UserId.class));
     }

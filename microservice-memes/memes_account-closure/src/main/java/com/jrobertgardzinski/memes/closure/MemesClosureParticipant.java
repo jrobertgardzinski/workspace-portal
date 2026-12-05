@@ -11,7 +11,7 @@ import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.memes.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.RequestedRule;
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 /**
  * The meme service's side of the account-closure saga. MARK hides and confirms; ERASE destroys;
@@ -37,8 +37,8 @@ public final class MemesClosureParticipant extends AtomicClosureParticipant {
                                    PurgeUserContent purgeUserContent,
                                    ClosureConfirmations confirmations,
                                    Observations<Observation> observations,
-                                   UnitOfWork unitOfWork) {
-        super(confirmations, unitOfWork);
+                                   Transactions transactions) {
+        super(confirmations, transactions);
         this.markForErasure = markForErasure;
         this.restoreUserContent = restoreUserContent;
         this.purgeUserContent = purgeUserContent;
@@ -60,7 +60,7 @@ public final class MemesClosureParticipant extends AtomicClosureParticipant {
         RequestedRule requested =
                 RequestedRule.of(command.allowsConditions(), command.rule(), AXIS);   // pure reading, kept outside the step
         requested.complaint().ifPresent(log::warn);
-        inUnitOfWork(() -> purgeUserContent.execute(leaver, requested.rule()));
+        inTransaction(() -> purgeUserContent.execute(leaver, requested.rule()));
         log.info("erased one leaver's marked memes on the saga's closure (saga {})", command.sagaId());
         // this axis's closure reports no numbers: the use case answers nothing, and inventing a
         // count here would be inventing it
@@ -69,7 +69,7 @@ public final class MemesClosureParticipant extends AtomicClosureParticipant {
 
     @Override
     protected ClosureOutcome restore(String sagaId, UserId leaver) {
-        inUnitOfWork(() -> restoreUserContent.execute(leaver));
+        inTransaction(() -> restoreUserContent.execute(leaver));
         log.info("restored one leaver's marked memes: the saga compensated (saga {})", sagaId);
         return ClosureOutcome.Restored.uncounted();
     }

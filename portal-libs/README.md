@@ -29,8 +29,9 @@ ever had to decide that it should.
 **Generic mechanism → the kernel. Product vocabulary → here.**
 
 Not "how many consumers does it have today". By that test `user-id` would leave the kernel the
-day the game stops importing it, and `unit-of-work` — which only the portal uses right now —
-would already be here, though nothing in its name or its API knows what a meme is.
+day the game stops importing it, and `unit-of-work` — which only the portal used, until the
+kernel's `orchestration` and its `Transactions` port replaced it on 2026-12-05 — would have been
+here, though nothing in its name or its API knew what a meme is.
 
 `account-closure` is the case that shows where the line runs. It reads like portal vocabulary and
 it is not: `microservice-security` imports its `ClosureMessages` and `ClosureInitiator`, so it is
@@ -42,7 +43,7 @@ the kernel, and moving it here would have pointed the kernel at a product.
 One way, and it is the whole point:
 
 ```
-portal-libs  ──depends on──▶  shared kernel (unit-of-work, user-id)
+portal-libs  ──depends on──▶  shared kernel (orchestration, user-id)
      ▲
      └──used by── microservice-memes, -comments, -user-collections, -offboarding, portal-specs
 ```
@@ -56,7 +57,7 @@ A pure aggregator, **not** the parent of its modules — every one stays buildab
 estate's rule everywhere. Build the kernel first, since these depend on it:
 
 ```bash
-(cd ../../shared && ./mvnw install)   # user-id, unit-of-work into ~/.m2
+(cd ../../shared && ./mvnw install)   # user-id, orchestration into ~/.m2
 ../mvnw -f pom.xml clean install      # this repository, from the portal workspace
 ```
 

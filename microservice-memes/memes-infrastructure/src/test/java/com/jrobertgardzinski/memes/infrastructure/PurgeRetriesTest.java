@@ -68,7 +68,7 @@ class PurgeRetriesTest {
     private final MarkUserContentForErasure markForErasure = mock(MarkUserContentForErasure.class);
     private final PurgeCommandsListener listener = new PurgeCommandsListener(markForErasure,
             mock(RestoreUserContent.class), purgeUserContent, confirmations,
-            Observations.silent(), new ObjectMapper(), NoTransactions.template());
+            Observations.silent(), new ObjectMapper(), NoTransactions.transactions());
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     // the real adapter, so the assertion below still reads the metric an operator alerts on —

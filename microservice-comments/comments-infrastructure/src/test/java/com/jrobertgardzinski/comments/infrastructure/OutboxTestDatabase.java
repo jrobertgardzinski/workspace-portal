@@ -78,6 +78,11 @@ final class OutboxTestDatabase {
         return tx;
     }
 
+    /** What a saga participant is handed: the same transaction manager, as the kernel's port. */
+    com.jrobertgardzinski.orchestration.Transactions transactions() {
+        return new com.jrobertgardzinski.orchestration.spring.SpringTransactions(tx.getTransactionManager());
+    }
+
     /** Whether the row of an event is still an outstanding obligation. */
     boolean isPending(String memeId) {
         return "true".equals(scalar("SELECT published_at IS NULL FROM " + CommentsOutboxConfig.TABLE

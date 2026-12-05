@@ -27,7 +27,8 @@
       What is NOT here: the topics. Those are transport, they differ per deployment, and they
       stay in infrastructure beside the pact tests that pin them — the same line SagaTopics
       draws. This library is the vocabulary and the contract, nothing else: pure Java, only
-      unit-of-work beside it, so Micronaut, Spring and Helidon consumers can all hold it.
+      orchestration (for its Transactions port) beside it, so Micronaut, Spring and Helidon
+      consumers can all hold it.
     -->
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
@@ -36,9 +37,10 @@
 
     <dependencies>
         <dependency>
-            <!-- the promise a hop's drop and its announcement commit together -->
+            <!-- the promise a hop's drop and its announcement commit together: the kernel's
+                 Transactions port, the one every scenario of the hop's service runs on -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>unit-of-work</artifactId>
+            <artifactId>orchestration</artifactId>
             <version>1.0.0-SNAPSHOT</version>
         </dependency>
         <dependency>

@@ -140,10 +140,11 @@
                 <artifactId>observation</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
             </dependency>
-            <!-- the promise the mark and its confirmation commit together -->
+            <!-- the kernel's transaction promise: every scenario's, and the one the mark and its
+                 confirmation commit together under (it replaced unit-of-work, 2026-12-05) -->
             <dependency>
                 <groupId>com.jrobertgardzinski</groupId>
-                <artifactId>unit-of-work</artifactId>
+                <artifactId>orchestration</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
             </dependency>
             <dependency>

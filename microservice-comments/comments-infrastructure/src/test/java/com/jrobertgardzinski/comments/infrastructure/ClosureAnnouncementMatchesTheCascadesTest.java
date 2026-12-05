@@ -137,7 +137,7 @@ class ClosureAnnouncementMatchesTheCascadesTest {
         return new PurgeCommandsListener(mock(MarkUserCommentsForErasure.class),
                 mock(RestoreUserComments.class), purgeUserComments,
                 new KafkaCommentEvents(db.outbox(), mapper), mock(PurgeConfirmations.class),
-                Observations.silent(), mapper, db.tx());
+                Observations.silent(), mapper, db.transactions());
     }
 
     /**

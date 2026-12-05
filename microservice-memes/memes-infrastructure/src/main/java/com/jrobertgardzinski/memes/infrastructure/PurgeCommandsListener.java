@@ -8,6 +8,7 @@ import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
+import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.memes.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import org.slf4j.Logger;
@@ -17,7 +18,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 
@@ -41,9 +41,9 @@ import java.util.Optional;
  *       {@link SagaListenersHealth} turns readiness red;</li>
  *   <li>the confirmation is no longer a bare fire-and-forget send — {@link PurgeConfirmations}
  *       writes it into the outbox, in the SAME transaction as the step it confirms. That
- *       transaction is this class's contribution to the participant: it hands it a
- *       {@code TransactionTemplate} wearing the participant's own name for "all of it or none of
- *       it", and the use case's transactional decorator joins it (Spring's default propagation),
+ *       transaction is this class's contribution to the participant: it hands it the service's
+ *       {@code Transactions} (the same engine every scenario runs on, over Spring's transaction
+ *       manager), and the use case's transactional decorator joins it (Spring's default propagation),
  *       exactly as {@code MemesEventsListener} does for the cascade in microservice-comments.</li>
  * </ul>
  *
@@ -63,11 +63,10 @@ class PurgeCommandsListener {
                           RestoreUserContent restoreUserContent,
                           PurgeUserContent purgeUserContent, PurgeConfirmations confirmations,
                           Observations<Observation> observations,
-                          ObjectMapper mapper, TransactionTemplate tx) {
+                          ObjectMapper mapper, Transactions transactions) {
         this.mapper = mapper;
         this.participant = new MemesClosureParticipant(markForErasure, restoreUserContent,
-                purgeUserContent, confirmations::confirm, observations,
-                step -> tx.executeWithoutResult(status -> step.run()));
+                purgeUserContent, confirmations::confirm, observations, transactions);
     }
 
     /**

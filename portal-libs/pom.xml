@@ -28,7 +28,7 @@
         repository is that missing home.
 
         The dependency direction is the whole point and it runs one way: these modules depend on
-        the kernel (`unit-of-work`, `user-id`), and nothing in the kernel depends on them.
+        the kernel (`orchestration`, `user-id`), and nothing in the kernel depends on them.
         `account-closure` deliberately stayed behind — microservice-security reads its
         ClosureMessages, so it is the contract BETWEEN identity and the portal, and identity is
         shared with the game.

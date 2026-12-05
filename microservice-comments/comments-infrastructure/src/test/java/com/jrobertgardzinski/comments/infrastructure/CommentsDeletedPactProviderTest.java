@@ -123,7 +123,7 @@ class CommentsDeletedPactProviderTest {
         OutboxTestDatabase db = OutboxTestDatabase.with(kafka);
 
         new MemesEventsListener(deleteThread, new KafkaCommentEvents(db.outbox(), mapper), mapper,
-                db.tx())
+                db.transactions())
                 .receive("{\"type\":\"MEME_DELETED\",\"memeId\":\"" + memeId
                         + "\",\"eventId\":\"" + UUID.randomUUID() + "\"}", null);
 

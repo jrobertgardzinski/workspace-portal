@@ -12,7 +12,7 @@ import com.jrobertgardzinski.comments.domain.Observation;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.purge.RequestedRule;
-import com.jrobertgardzinski.unitofwork.UnitOfWork;
+import com.jrobertgardzinski.orchestration.Transactions;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * are {@link AtomicClosureParticipant}'s, shared with the meme service's participant — what is left
  * here is this axis. Knows nothing about Kafka, so the same class runs in one process.
  *
- * <p>ERASE also ANNOUNCES, on the deletion cascade's own topic and in the same unit of work as the
+ * <p>ERASE also ANNOUNCES, on the deletion cascade's own topic and in the same transaction as the
  * delete. A comment this saga destroys may be saved in a collection belonging to somebody who is
  * not leaving, and until this hop existed that pointer was never collected by anything — the
  * cascade cleaned up after a deleted meme and a closure cleaned up after nobody. The announcement
@@ -52,8 +52,8 @@ public final class CommentsClosureParticipant extends AtomicClosureParticipant {
                                       CommentEvents commentEvents,
                                       ClosureConfirmations confirmations,
                                       Observations<Observation> observations,
-                                      UnitOfWork unitOfWork) {
-        super(confirmations, unitOfWork);
+                                      Transactions transactions) {
+        super(confirmations, transactions);
         this.markForErasure = markForErasure;
         this.restoreUserComments = restoreUserComments;
         this.purgeUserComments = purgeUserComments;
@@ -72,7 +72,7 @@ public final class CommentsClosureParticipant extends AtomicClosureParticipant {
     }
 
     /**
-     * The delete and the announcement are ONE unit of work, in both directions: a rollback must
+     * The delete and the announcement are ONE transaction, in both directions: a rollback must
      * take the announcement with it, and a commit must make it durable, because nothing in this
      * choreography ever re-derives a lost one. An empty announcement is never made — it would
      * state no fact and would repeat on every redelivery of the ERASE.
@@ -83,7 +83,7 @@ public final class CommentsClosureParticipant extends AtomicClosureParticipant {
                 RequestedRule.of(command.allowsConditions(), command.rule(), AXIS);   // pure reading, kept outside the step
         requested.complaint().ifPresent(log::warn);
         AtomicInteger announced = new AtomicInteger();
-        inUnitOfWork(() -> {
+        inTransaction(() -> {
             PurgeUserComments.Purged purged = purgeUserComments.execute(leaver, requested.rule());
             purged.deletedByMeme().forEach(commentEvents::commentsDeleted);
             announced.set(purged.count());
@@ -97,7 +97,7 @@ public final class CommentsClosureParticipant extends AtomicClosureParticipant {
 
     @Override
     protected ClosureOutcome restore(String sagaId, UserId leaver) {
-        inUnitOfWork(() -> restoreUserComments.execute(leaver));
+        inTransaction(() -> restoreUserComments.execute(leaver));
         log.info("restored one leaver's comments: the saga compensated (saga {})", sagaId);
         return ClosureOutcome.Restored.uncounted();
     }

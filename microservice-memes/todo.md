@@ -223,10 +223,14 @@ framework tylko w `memes-infrastructure` (Enforcer `framework-stays-in-infrastru
   obrazka dostaje id mema, którego nie ma). Tak było i przed nazwaniem kroków. Kandydaci: jedna
   transakcja na claim+save (kosztem trzymania unikalnego klucza przez PUT do S3) albo sweep
   claimów bez wiersza starszych niż okno uploadu.
-- **Otwarte, krok przekrojowy:** uczestnik sagi (`PurgeCommandsListener` z własnym
-  `TransactionTemplate`, `TransactionalPurgeUserContent`, `memes_account-closure` na
-  `UnitOfWork`) jeszcze nie idzie przez runner — przejdzie razem z comments/collections i
-  usunięciem `unit-of-work` z kernela.
+- Krok przekrojowy, część pierwsza (2026-12-05): `memes_account-closure` dostaje `Transactions`
+  z kernela (ten sam `SpringTransactions`, na którym chodzą scenariusze) zamiast `UnitOfWork`;
+  `PurgeCommandsListener` nie składa już własnego `TransactionTemplate`. Libka `unit-of-work`
+  usunięta z kernela (werdykt B).
+- **Otwarte, na fazę transakcji:** uczestnik sagi nadal nie jest scenariuszem runnera —
+  `AtomicClosureParticipant` sam otwiera transakcję na `Transactions`, a
+  `TransactionalPurgeUserContent` zostaje dekoratorem. Czy uczestnik ma być `AllOrNothing`
+  (i co wtedy z `Inbox` przy redelivery z Kafki), rozstrzygnie zestawienie transakcji.
 
  (ADR 0007) — WDROŻONE 2026-08-08.** Komenda czyszczenia
   **oznacza** treści (`PENDING_ERASURE` + `markedForErasureAt`), kasuje dopiero

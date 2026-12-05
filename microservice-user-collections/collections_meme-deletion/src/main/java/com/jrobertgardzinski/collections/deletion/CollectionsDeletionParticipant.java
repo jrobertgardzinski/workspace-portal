@@ -12,7 +12,7 @@ import java.util.List;
  * and makes none of its own. No collection may go on pointing at a meme the portal no longer has,
  * or at a comment that went down with it.
  *
- * <p>No unit of work either, for the reason there is no announcement: one purge is one statement,
+ * <p>No transaction of its own either, for the reason there is no announcement: one purge is one statement,
  * and there is no second write that would have to share its fate.
  */
 public class CollectionsDeletionParticipant {

@@ -59,9 +59,12 @@ otwiera transakcje, `comments-application` to cienki most, framework tylko w inf
   `AllOrNothingContract` (`CommentsWorld`); `ListComments`, `WatchErasureBacklog` — `ReadOnly`;
   `AddComment` — `StepByStep`: pytanie do memes idzie POZA transakcją (połączenie z bazą nie
   czeka na sąsiada), zapis to osobny krok. Dekorator transakcyjny `DeleteComment` zniknął.
-- **Otwarte, krok przekrojowy:** uczestnicy sag (`PurgeCommandsListener`, `MemesEventsListener`,
-  dekoratory `PurgeUserComments`/`DeleteThread`, `comments_*` na `UnitOfWork`) jeszcze nie idą
-  przez runner.
+- Krok przekrojowy, część pierwsza (2026-12-05): `comments_account-closure` i
+  `comments_meme-deletion` dostają `Transactions` z kernela (ten sam `SpringTransactions`, na
+  którym chodzą scenariusze) zamiast `UnitOfWork`; listenery nie składają już własnego
+  `TransactionTemplate`. Libka `unit-of-work` usunięta z kernela (werdykt B).
+- **Otwarte, na fazę transakcji:** uczestnicy sag nadal nie są scenariuszami runnera (sami
+  otwierają transakcję na `Transactions`), dekoratory `PurgeUserComments`/`DeleteThread` zostają.
 
  (przegląd warstw) zostaje do decyzji właściciela:**
   - `CommentRepository.findByMeme(String)` (bez stron) i `countByMeme` nie mają wołającego w

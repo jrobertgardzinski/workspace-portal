@@ -100,7 +100,8 @@ class PurgeConfirmationOutboxTest {
         republisher = MemeOutboxConfig.republisher(springOutbox, 24);
         listener = new PurgeCommandsListener(markForErasure, mock(RestoreUserContent.class),
                 purgeUserContent, new PurgeConfirmations(springOutbox, mapper),
-                Observations.silent(), mapper, tx);
+                Observations.silent(), mapper,
+                new com.jrobertgardzinski.orchestration.spring.SpringTransactions(tx.getTransactionManager()));
         jdbc.sql("DELETE FROM meme_events_outbox").update();
     }
 

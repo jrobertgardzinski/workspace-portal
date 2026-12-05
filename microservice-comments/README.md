@@ -13,8 +13,8 @@ process:
 | `comments-usecase` | the use cases that take comments DOWN: a whole thread when its meme goes, one leaver's comments wherever they are; and the ports no domain object needs (`MemeDirectory`, `CommentModeration`) | domain, config, `user-id`, `purge-rule`, `observation` |
 | `comments-orchestration` | the scenarios, each with its transaction promise: `VoteOnComment`, `DeleteComment`, `HideComment` are all or nothing; `ListComments` and `WatchErasureBacklog` read only; `AddComment` asks the meme service first and saves in a step of its own. Nested `Input`, named `Result` | usecase, domain, `voting`, `orchestration` |
 | `comments-application` | the bridge: `CommentService` and `ErasureBacklogService` hand scenarios to the runner | orchestration |
-| `comments_account-closure` | this service's part in ONE cross-service process: what happens to a person's comments when they leave | system, domain, `account-closure`, `purge-rule`, `unit-of-work`, `observation` |
-| `comments_meme-deletion` | this service's hop of the OTHER cross-service process: a meme goes, so its conversation goes, and whoever held those comments is told which ones | system, domain, `meme-deletion`, `unit-of-work` |
+| `comments_account-closure` | this service's part in ONE cross-service process: what happens to a person's comments when they leave | usecase, domain, `account-closure`, `purge-rule`, `orchestration` (its `Transactions`), `observation` |
+| `comments_meme-deletion` | this service's hop of the OTHER cross-service process: a meme goes, so its conversation goes, and whoever held those comments is told which ones | usecase, domain, `meme-deletion`, `orchestration` (its `Transactions`) |
 | `comments-infrastructure` | HTTP, JDBC, Kafka, Flyway, the probes, `main()` | everything |
 
 `comments-domain` sees two libraries and not only the JDK, and both are vocabulary rather than

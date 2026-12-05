@@ -72,7 +72,7 @@ class PurgeConfirmationOutboxTest {
     private final PurgeCommandsListener listener = new PurgeCommandsListener(
             markForErasure, mock(RestoreUserComments.class), purgeUserComments,
             new KafkaCommentEvents(db.outbox(), mapper),
-            new PurgeConfirmations(db.outbox(), mapper), Observations.silent(), mapper, db.tx());
+            new PurgeConfirmations(db.outbox(), mapper), Observations.silent(), mapper, db.transactions());
 
     private OutboxRepublisher republisher() {
         // exactly the republisher CommentsOutboxConfig wires, on this fixture's outbox
