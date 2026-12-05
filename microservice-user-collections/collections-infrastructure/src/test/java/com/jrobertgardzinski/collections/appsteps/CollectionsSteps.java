@@ -1,15 +1,16 @@
 package com.jrobertgardzinski.collections.appsteps;
 
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.collections.domain.Observation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.collections.application.ListItems;
+import com.jrobertgardzinski.collections.Scenarios;
+import com.jrobertgardzinski.collections.application.CollectionService;
 import com.jrobertgardzinski.collections.usecase.MarkUserItemsForErasure;
 import com.jrobertgardzinski.collections.usecase.PurgeUserItems;
 import com.jrobertgardzinski.collections.usecase.RestoreUserItems;
-import com.jrobertgardzinski.collections.application.RemoveItem;
-import com.jrobertgardzinski.collections.application.SaveItem;
+import com.jrobertgardzinski.collections.orchestration.RemoveItem;
+import com.jrobertgardzinski.collections.orchestration.SaveItem;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.collections.infrastructure.PurgeCommandsConsumer;
@@ -23,13 +24,11 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Drives the use cases over an in-memory store — the application-layer entry point. */
+/** Drives the scenarios over an in-memory store — the application-layer entry point. */
 public class CollectionsSteps {
 
     private final FakeCollectionRepository store = new FakeCollectionRepository();
-    private final SaveItem saveItem = new SaveItem(store);
-    private final RemoveItem removeItem = new RemoveItem(store);
-    private final ListItems listItems = new ListItems(store);
+    private final CollectionService collections = Scenarios.over(store);
     private final MarkUserItemsForErasure markForErasure =
             new MarkUserItemsForErasure(store, java.time.Clock.systemUTC());
     private final RestoreUserItems restoreUserItems = new RestoreUserItems(store);
@@ -39,19 +38,19 @@ public class CollectionsSteps {
 
     private static final String SAGA_ID = "saga-1";
 
-    private SaveItem.Status lastSave;
-    private RemoveItem.Status lastRemove;
+    private SaveItem.Result lastSave;
+    private RemoveItem.Result lastRemove;
     private Optional<String> lastConfirmation;
 
     @When("^(\\w+) saves (\\w+) (\\d+) into \"([^\"]+)\"$")
     @Given("^(\\w+) has saved (\\w+) (\\d+) into \"([^\"]+)\"$")
     public void saves(String user, String type, String id, String collection) {
-        lastSave = saveItem.execute(u(user), collection, new ItemRef(type, id));
+        lastSave = collections.save(u(user), collection, type, id);
     }
 
     @When("^(\\w+) removes (\\w+) (\\d+) from \"([^\"]+)\"$")
     public void removes(String user, String type, String id, String collection) {
-        lastRemove = removeItem.execute(u(user), collection, new ItemRef(type, id));
+        lastRemove = collections.remove(u(user), collection, type, id);
     }
 
     @When("^(\\w+)'s account is purged$")
@@ -116,12 +115,12 @@ public class CollectionsSteps {
 
     @Then("^the save reports it was already there$")
     public void saveWasIdempotent() {
-        assertEquals(SaveItem.Status.ALREADY_SAVED, lastSave);
+        assertEquals(new SaveItem.Result.AlreadySaved(), lastSave);
     }
 
     @Then("^the removal reports it was not there$")
     public void removalWasIdempotent() {
-        assertEquals(RemoveItem.Status.NOT_SAVED, lastRemove);
+        assertEquals(new RemoveItem.Result.NotSaved(), lastRemove);
     }
 
     @Then("^(\\d+) REFERENCES were reserved$")
@@ -140,12 +139,12 @@ public class CollectionsSteps {
 
     @Then("^(\\w+)'s \"([^\"]+)\" contains (\\w+) (\\d+)$")
     public void contains(String user, String collection, String type, String id) {
-        assertTrue(listItems.execute(u(user), collection).contains(new ItemRef(type, id)));
+        assertTrue(collections.list(u(user), collection).items().contains(new ItemRef(type, id)));
     }
 
     @Then("^(\\w+)'s \"([^\"]+)\" contains (\\w+) (\\d+) once$")
     public void containsOnce(String user, String collection, String type, String id) {
-        long times = listItems.execute(u(user), collection).stream()
+        long times = collections.list(u(user), collection).items().stream()
                 .filter(new ItemRef(type, id)::equals).count();
         assertEquals(1, times);
     }
@@ -153,13 +152,13 @@ public class CollectionsSteps {
     @Then("^(\\w+)'s \"([^\"]+)\" lists (\\w+) (\\d+) then (\\w+) (\\d+)$")
     public void listsInOrder(String user, String collection,
                              String firstType, String firstId, String secondType, String secondId) {
-        List<ItemRef> items = listItems.execute(u(user), collection);
+        List<ItemRef> items = collections.list(u(user), collection).items();
         assertEquals(new ItemRef(firstType, firstId), items.get(0));
         assertEquals(new ItemRef(secondType, secondId), items.get(1));
     }
 
     @Then("^(\\w+)'s \"([^\"]+)\" is empty$")
     public void isEmpty(String user, String collection) {
-        assertTrue(listItems.execute(u(user), collection).isEmpty());
+        assertTrue(collections.list(u(user), collection).items().isEmpty());
     }
 }

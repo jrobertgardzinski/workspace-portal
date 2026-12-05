@@ -2,6 +2,15 @@
 
 Tylko otwarte rzeczy. Historia = git log.
 
+## Warstwa orchestration (2026-12-05)
+`collections-orchestration` ze scenariuszami (`SaveItem`, `RemoveItem` — `AllOrNothing`, oba przechodzą
+`AllOrNothingContract`; `ListItems`, `WatchErasureBacklog` — `ReadOnly`), `collections-application`
+to cienki most (`CollectionService`, `ErasureBacklogService`). Runner na `JdbcTransactions`, adaptery
+JDBC na `transactions.dataSource()`. Enforcer `framework-stays-in-infrastructure` (z `io.helidon*`).
+`TestUsers` przeniesiony do test-jara `collections-domain`; test-jar `collections-application` zniknął.
+- **Otwarte, krok przekrojowy:** `PurgeCommandsConsumer` i `CascadeConsumer` (saga i kaskada) jeszcze
+  nie idą przez runner — biorą pulę bez transakcji, jak dotąd.
+
 ## Otwarte
 - **Kompensacja sagi offboardingu (ADR 0007) — WDROŻONE 2026-08-08.** Ten serwis był ostatnim
   uczestnikiem, który kasował na pierwszą komendę. Dziś: `PURGE_USER_CONTENT` oznacza

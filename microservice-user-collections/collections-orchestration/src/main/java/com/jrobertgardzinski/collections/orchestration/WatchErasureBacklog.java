@@ -1,10 +1,11 @@
-package com.jrobertgardzinski.collections.usecase;
+package com.jrobertgardzinski.collections.orchestration;
 
 import com.jrobertgardzinski.collections.domain.ItemErasure;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.collections.config.ErasureTolerance;
 import com.jrobertgardzinski.collections.domain.Observation;
 import com.jrobertgardzinski.collections.domain.SavedItem;
+import com.jrobertgardzinski.orchestration.ReadOnly;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -26,8 +27,15 @@ import java.util.List;
  *
  * <p>It states the fact on EVERY pass, zero included — the question is "how many right now", so
  * saying nothing would leave yesterday's answer standing as if it were today's.
+ *
+ * <p>Read only: the count and the age of the oldest mark come from one snapshot.
  */
-public class WatchErasureBacklog {
+public final class WatchErasureBacklog extends ReadOnly<WatchErasureBacklog.Input, Observation.ErasureBacklog> {
+
+    /** The clock asks nothing but "how many now". */
+    public record Input() {
+    }
+
 
     private final ItemErasure erasure;
     private final ErasureTolerance tolerance;
@@ -43,7 +51,8 @@ public class WatchErasureBacklog {
     }
 
     /** Answers what it stated, so a caller can log the detail without asking the database twice. */
-    public Observation.ErasureBacklog execute() {
+    @Override
+    protected Observation.ErasureBacklog execute(Input input) {
         Instant now = clock.instant();
         List<SavedItem> overdue = erasure.pendingSince(tolerance.overdueBefore(now));
         if (overdue.isEmpty()) {

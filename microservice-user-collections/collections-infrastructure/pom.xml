@@ -17,6 +17,8 @@
     <properties>
         <mainClass>com.jrobertgardzinski.collections.infrastructure.Main</mainClass>
         <finalName>collections-infrastructure</finalName>
+        <!-- the one module the framework lives in -->
+        <framework.allowed>true</framework.allowed>
     </properties>
 
     <dependencies>
@@ -25,12 +27,10 @@
             <artifactId>collections-application</artifactId>
         </dependency>
         <dependency>
-            <!-- the port contracts (the REFERENCE implementations live here) -->
+            <!-- the runner's transactions on a plain DataSource: Helidon SE has no engine of its own -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>collections-application</artifactId>
-            <version>${project.version}</version>
-            <type>test-jar</type>
-            <scope>test</scope>
+            <artifactId>infrastructure-jdbc-transactions</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
         </dependency>
         <dependency>
             <!-- this service's side of the account-closure saga: the decisions, without the wire.

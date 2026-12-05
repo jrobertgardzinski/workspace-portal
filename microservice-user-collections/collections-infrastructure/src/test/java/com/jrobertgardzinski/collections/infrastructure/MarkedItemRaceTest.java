@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.collections.infrastructure;
 
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.collections.usecase.PurgeDeletedItem;
 import com.jrobertgardzinski.collections.usecase.PurgeUserItems;

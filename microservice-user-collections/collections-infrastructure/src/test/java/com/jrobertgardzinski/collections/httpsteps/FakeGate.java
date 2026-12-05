@@ -20,6 +20,6 @@ class FakeGate implements SecurityGate {
         if (accessToken == null || accessToken.isBlank()) {
             return Optional.empty();
         }
-        return Optional.of(new Caller(accessToken, com.jrobertgardzinski.collections.application.TestUsers.u(accessToken)));
+        return Optional.of(new Caller(accessToken, com.jrobertgardzinski.collections.domain.TestUsers.u(accessToken)));
     }
 }

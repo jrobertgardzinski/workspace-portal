@@ -21,8 +21,14 @@
 
         collections-domain         — the words a saved reference is made of. Pure JDK
         collections-config         — the typed dials. Pure JDK
-        collections-application    — the use cases and the ports they speak through.
-                                     Framework-free: no Helidon, no JDBC, no Kafka
+        collections-usecase        — the use cases that take saved references DOWN (the saga's
+                                     and the cascade's). Framework-free
+        collections-orchestration  — the scenarios: what one request does, and the transaction
+                                     promise it keeps. The shared runner opens the transactions
+                                     (JdbcTransactions: Helidon SE has no engine of its own).
+                                     Framework-free
+        collections-application    — the bridge: words in, a scenario handed to the runner, its
+                                     answer back. Framework-free: no Helidon, no JDBC, no Kafka
         collections-infrastructure — everything with the outside in it: the WebServer, JDBC,
                                      Flyway, Kafka, the probes and main(). THE ONLY MODULE THAT
                                      PRODUCES A RUNNABLE ARTIFACT
@@ -51,12 +57,15 @@
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
         <jar-plugin.version>3.4.2</jar-plugin.version>
         <dependency-plugin.version>3.8.1</dependency-plugin.version>
+        <!-- only collections-infrastructure may depend on a framework; it sets this to true -->
+        <framework.allowed>false</framework.allowed>
     </properties>
 
     <modules>
         <module>collections-domain</module>
         <module>collections-config</module>
         <module>collections-usecase</module>
+        <module>collections-orchestration</module>
         <module>collections-application</module>
         <module>collections_account-closure</module>
         <module>collections_meme-deletion</module>
@@ -100,6 +109,16 @@
             <dependency>
                 <groupId>com.jrobertgardzinski</groupId>
                 <artifactId>collections-config</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>collections-usecase</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>collections-orchestration</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -166,6 +185,36 @@
             </plugins>
         </pluginManagement>
         <plugins>
+            <plugin>
+                <!-- the framework lives in infrastructure and nowhere below it (shared todo.md,
+                     section 7): every module above it is plain Java, so a scenario can be run
+                     and tested without a WebServer. Helidon is on the list beside the other
+                     three: it is THIS service's framework, so it is the one most likely to leak.
+                     Only the module that IS the boundary sets framework.allowed. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.6.3</version>
+                <executions>
+                    <execution>
+                        <id>framework-stays-in-infrastructure</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <skip>${framework.allowed}</skip>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.helidon*</exclude>
+                                        <exclude>io.micronaut*</exclude>
+                                        <exclude>org.springframework*</exclude>
+                                        <exclude>io.quarkus*</exclude>
+                                    </excludes>
+                                    <message>A framework below infrastructure: the layers under it stay plain Java.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- allure reports everywhere -->
             <plugin>
                 <groupId>io.qameta.allure</groupId>

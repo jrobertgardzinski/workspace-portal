@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.collections.usecase;
 
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;

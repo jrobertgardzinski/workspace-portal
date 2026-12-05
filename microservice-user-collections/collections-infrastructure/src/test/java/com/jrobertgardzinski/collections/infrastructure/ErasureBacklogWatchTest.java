@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.collections.infrastructure;
 
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.Observation;
@@ -68,16 +68,17 @@ class ErasureBacklogWatchTest {
         return watching(store, now);
     }
 
-    /** The real chain: the use case decides, this class only runs it and reports what it decided. */
+    /** The real chain: the scenario decides, this class only runs it and reports what it decided. */
     private static ErasureBacklogWatch watching(
             com.jrobertgardzinski.collections.domain.ItemErasure erasure, Instant now) {
-        return new ErasureBacklogWatch(
-                new com.jrobertgardzinski.collections.usecase.WatchErasureBacklog(
+        return new ErasureBacklogWatch(new com.jrobertgardzinski.collections.application.ErasureBacklogService(
+                com.jrobertgardzinski.collections.Scenarios.RUNNER,
+                new com.jrobertgardzinski.collections.orchestration.WatchErasureBacklog(
                         erasure,
                         new com.jrobertgardzinski.collections.config.ErasureTolerance(
                                 Duration.ofMinutes(30)),
                         com.jrobertgardzinski.observation.Observations.<Observation>silent(),
-                        Clock.fixed(now, ZoneOffset.UTC)));
+                        Clock.fixed(now, ZoneOffset.UTC))));
     }
 
     @Test

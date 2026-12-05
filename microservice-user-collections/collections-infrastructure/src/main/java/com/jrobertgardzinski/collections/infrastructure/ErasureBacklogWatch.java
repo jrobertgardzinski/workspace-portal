@@ -1,12 +1,12 @@
 package com.jrobertgardzinski.collections.infrastructure;
 
-import com.jrobertgardzinski.collections.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.collections.application.ErasureBacklogService;
 import com.jrobertgardzinski.collections.domain.Observation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The clock behind {@link WatchErasureBacklog}, and nothing else — the Helidon twin of the
+ * The clock behind {@code WatchErasureBacklog}, and nothing else — the Helidon twin of the
  * {@code @Scheduled} method the two Spring participants get for free.
  *
  * <p>What it used to be: the query, the threshold, the decision and the gauge in one class among
@@ -16,9 +16,9 @@ public final class ErasureBacklogWatch {
 
     private static final Logger LOG = LoggerFactory.getLogger(ErasureBacklogWatch.class);
 
-    private final WatchErasureBacklog watchBacklog;
+    private final ErasureBacklogService watchBacklog;
 
-    public ErasureBacklogWatch(WatchErasureBacklog watchBacklog) {
+    public ErasureBacklogWatch(ErasureBacklogService watchBacklog) {
         this.watchBacklog = watchBacklog;
     }
 
@@ -26,7 +26,7 @@ public final class ErasureBacklogWatch {
     public int check() {
         Observation.ErasureBacklog backlog;
         try {
-            backlog = watchBacklog.execute();
+            backlog = watchBacklog.watch();
         } catch (RuntimeException unreadable) {
             // a register we cannot read is loud, never fatal — and nothing is stated, so the gauge
             // KEEPS its last value: reporting zero would turn a failed read into "the backlog is

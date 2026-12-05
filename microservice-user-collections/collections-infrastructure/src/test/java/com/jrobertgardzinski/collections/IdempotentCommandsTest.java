@@ -1,12 +1,12 @@
 package com.jrobertgardzinski.collections;
 
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.collections.usecase.MarkUserItemsForErasure;
 import com.jrobertgardzinski.collections.usecase.PurgeDeletedItem;
 import com.jrobertgardzinski.collections.usecase.PurgeUserItems;
-import com.jrobertgardzinski.collections.application.RemoveItem;
+import com.jrobertgardzinski.collections.orchestration.RemoveItem;
 import com.jrobertgardzinski.collections.usecase.RestoreUserItems;
-import com.jrobertgardzinski.collections.application.SaveItem;
+import com.jrobertgardzinski.collections.orchestration.SaveItem;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import io.qameta.allure.Epic;
@@ -51,13 +51,17 @@ class IdempotentCommandsTest {
     private static Map<String, Consumer<FakeCollectionRepository>> commands() {
         Map<String, Consumer<FakeCollectionRepository>> c = new LinkedHashMap<>();
         c.put("save into an empty collection",
-                store -> new SaveItem(store).execute(u("alice"), "favourites", MEME_42));
+                store -> Scenarios.run(new SaveItem(store),
+                        new SaveItem.Input(u("alice"), "favourites", MEME_42.itemType(), MEME_42.itemId())));
         c.put("save what is already there",
-                store -> new SaveItem(store).execute(u("alice"), "watchlist", COMMENT_7));
+                store -> Scenarios.run(new SaveItem(store),
+                        new SaveItem.Input(u("alice"), "watchlist", COMMENT_7.itemType(), COMMENT_7.itemId())));
         c.put("remove what is there",
-                store -> new RemoveItem(store).execute(u("alice"), "watchlist", COMMENT_7));
+                store -> Scenarios.run(new RemoveItem(store),
+                        new RemoveItem.Input(u("alice"), "watchlist", COMMENT_7.itemType(), COMMENT_7.itemId())));
         c.put("remove what is not there",
-                store -> new RemoveItem(store).execute(u("alice"), "favourites", COMMENT_7));
+                store -> Scenarios.run(new RemoveItem(store),
+                        new RemoveItem.Input(u("alice"), "favourites", COMMENT_7.itemType(), COMMENT_7.itemId())));
         c.put("mark the account for erasure",
                 store -> new MarkUserItemsForErasure(store, CLOCK).execute(u("alice")));
         c.put("compensate a marked account",

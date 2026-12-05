@@ -5,11 +5,17 @@ A user's saved references — memes, comments — kept in named collections ("fa
 returns but never interprets, which is what keeps it out of every other service's business.
 Helidon SE (imperative, blocking, scaling on Loom — a deliberately different flavour from the
 Boot/Micronaut/Quarkus siblings), the estate's layers as Maven modules
-(`collections-domain` / `collections-config` / `collections-application` / `collections-usecase` /
-`collections-infrastructure`), Postgres + Flyway (H2 in PostgreSQL mode for dev and tests).
-`collections-application` holds the use cases that save, remove and list; `collections-usecase`
-holds the ones that take saved references down — the cascade's purge and the leaver's rows — and
-is reachable without the ones that save.
+(`collections-domain` / `collections-config` / `collections-usecase` / `collections-orchestration` /
+`collections-application` / `collections-infrastructure`), Postgres + Flyway (H2 in PostgreSQL
+mode for dev and tests). `collections-orchestration` holds the scenarios that save, remove and list
+— `SaveItem` and `RemoveItem` all or nothing, `ListItems` and `WatchErasureBacklog` read only —
+and `collections-application` hands them to ONE `OrchestrationRunner`, which opens their
+transactions on `JdbcTransactions` (Helidon SE has no transaction engine of its own; the adapters
+are handed the engine's data source and join the open transaction). `collections-usecase` holds
+the use cases that take saved references down — the cascade's purge and the leaver's rows — and
+is reachable without the ones that save. The Enforcer rule `framework-stays-in-infrastructure`
+fails the build when anything above `collections-infrastructure` reaches Helidon, Spring,
+Micronaut or Quarkus (2026-12-05).
 
 Beside them sit `collections_account-closure` and `collections_meme-deletion`: not layers, but
 this service's parts in TWO cross-service processes — what happens to a person's saved references

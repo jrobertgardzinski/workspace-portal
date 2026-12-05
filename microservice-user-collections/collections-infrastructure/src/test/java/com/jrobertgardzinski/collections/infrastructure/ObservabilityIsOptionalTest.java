@@ -1,10 +1,10 @@
 package com.jrobertgardzinski.collections.infrastructure;
 
-import static com.jrobertgardzinski.collections.application.TestUsers.u;
+import static com.jrobertgardzinski.collections.domain.TestUsers.u;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.collections.domain.ItemErasure;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.collections.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.collections.orchestration.WatchErasureBacklog;
 import com.jrobertgardzinski.collections.config.ErasureTolerance;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.collections.domain.ItemStatus;
@@ -55,6 +55,7 @@ class ObservabilityIsOptionalTest {
     private static final List<Path> ABOVE_INFRASTRUCTURE = List.of(
             Path.of("../collections-domain/src/main/java/com/jrobertgardzinski/collections/domain"),
             Path.of("../collections-config/src/main/java/com/jrobertgardzinski/collections/config"),
+            Path.of("../collections-orchestration/src/main/java/com/jrobertgardzinski/collections/orchestration"),
             Path.of("../collections-application/src/main/java/com/jrobertgardzinski/collections/application"),
             Path.of("../collections-usecase/src/main/java/com/jrobertgardzinski/collections/usecase"));
 
@@ -88,9 +89,11 @@ class ObservabilityIsOptionalTest {
     void the_service_works_unwatched() {
         Instant markedAt = Instant.parse("2026-08-08T10:00:00Z");
 
-        Observation.ErasureBacklog said = new WatchErasureBacklog(holding(markedAt),
-                new ErasureTolerance(Duration.ofMinutes(30)), Observations.<Observation>silent(),
-                Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)).execute();
+        Observation.ErasureBacklog said = com.jrobertgardzinski.collections.Scenarios.run(
+                new WatchErasureBacklog(holding(markedAt),
+                        new ErasureTolerance(Duration.ofMinutes(30)), Observations.<Observation>silent(),
+                        Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)),
+                new WatchErasureBacklog.Input());
 
         // the obligation is still counted and still answered to the caller; the only thing missing
         // is somebody to tell — which is what "no watcher" means and all it may mean

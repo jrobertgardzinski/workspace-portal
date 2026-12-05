@@ -2,9 +2,7 @@ package com.jrobertgardzinski.collections.httpsteps;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jrobertgardzinski.collections.application.ListItems;
-import com.jrobertgardzinski.collections.application.RemoveItem;
-import com.jrobertgardzinski.collections.application.SaveItem;
+import com.jrobertgardzinski.collections.Scenarios;
 import com.jrobertgardzinski.collections.infrastructure.CollectionsApi;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import io.cucumber.java.After;
@@ -38,8 +36,7 @@ public class HttpCollectionsSteps {
     @Before
     public void startServer() {
         FakeCollectionRepository store = new FakeCollectionRepository();
-        CollectionsApi api = new CollectionsApi(
-                new SaveItem(store), new RemoveItem(store), new ListItems(store), new FakeGate());
+        CollectionsApi api = new CollectionsApi(Scenarios.over(store), new FakeGate());
         server = WebServer.builder()
                 .port(0)   // a free port
                 .routing(routing -> routing.register("/collections", api))

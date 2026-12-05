@@ -14,12 +14,11 @@ import java.util.stream.Stream;
 
 /**
  * The favourites service's rows in this process — a thin subclass of
- * {@link FakeCollectionRepository}, collections-application's own reference fake for
+ * {@link FakeCollectionRepository}, the collections service's own reference fake for
  * {@code CollectionRepository}/{@code ItemErasure}, reached through this repository's test-jar
- * dependency on it. Used to be a byte-for-byte copy of that class, kept only because this runner
- * could not see any test source of collections-application's — it can, and always could, since
- * portal-specs already depends on {@code collections-application} as a test-jar for its
- * {@code ItemErasureContractTest}.
+ * dependency on {@code collections-domain}, beside the ports it fakes. Used to be a byte-for-byte
+ * copy of that class, kept only because this runner could not see any test source of the
+ * service's — it can, through that test-jar.
  *
  *
  * <p>What is left here is exactly what {@link FakeCollectionRepository} does not do: name a few

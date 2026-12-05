@@ -3,13 +3,18 @@ package com.jrobertgardzinski.collections.infrastructure;
 import com.jrobertgardzinski.collections.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jrobertgardzinski.collections.application.ListItems;
+import com.jrobertgardzinski.collections.application.CollectionService;
+import com.jrobertgardzinski.collections.application.ErasureBacklogService;
+import com.jrobertgardzinski.collections.orchestration.ListItems;
+import com.jrobertgardzinski.collections.orchestration.WatchErasureBacklog;
 import com.jrobertgardzinski.collections.usecase.PurgeDeletedItem;
 import com.jrobertgardzinski.collections.usecase.MarkUserItemsForErasure;
 import com.jrobertgardzinski.collections.usecase.PurgeUserItems;
 import com.jrobertgardzinski.collections.usecase.RestoreUserItems;
-import com.jrobertgardzinski.collections.application.RemoveItem;
-import com.jrobertgardzinski.collections.application.SaveItem;
+import com.jrobertgardzinski.collections.orchestration.RemoveItem;
+import com.jrobertgardzinski.collections.orchestration.SaveItem;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.jdbc.JdbcTransactions;
 import io.helidon.webserver.WebServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -282,7 +287,14 @@ public final class Main {
         int port = Integer.parseInt(System.getenv().getOrDefault("COLLECTIONS_PORT", "8092"));
         String securityUrl = System.getenv().getOrDefault("SECURITY_URL", "http://localhost:8080");
 
-        DataSource dataSource = Database.migratedDataSource();
+        // the one transaction engine: each scenario runs in a transaction the runner opens on it,
+        // and the adapters, handed the engine's data source, join that transaction when there is
+        // one and borrow a pooled connection of their own when there is not (the saga's and the
+        // cascade's consumers, which do not run through the runner yet)
+        DataSource pool = Database.migratedDataSource();
+        JdbcTransactions transactions = new JdbcTransactions(pool);
+        DataSource dataSource = transactions.dataSource();
+        OrchestrationRunner runner = new OrchestrationRunner(transactions);
         // the concrete type, not the CollectionRepository port: this one adapter answers BOTH ports —
         // the user axis the API and the saga use, and the item axis the cascade uses (V2's index)
         JdbcCollectionRepository store = new JdbcCollectionRepository(dataSource);
@@ -296,8 +308,8 @@ public final class Main {
         // unobserved rather than broken — which is the whole point of the port
         ExportedObservations observations = new ExportedObservations();
 
-        CollectionsApi collections = new CollectionsApi(
-                new SaveItem(store), new RemoveItem(store), new ListItems(store), gate);
+        CollectionsApi collections = new CollectionsApi(new CollectionService(runner,
+                new SaveItem(store), new RemoveItem(store), new ListItems(store)), gate);
 
         // the account-deletion saga's third participant: consume purge commands off Kafka when a
         // broker is configured (on a daemon virtual thread); without one, this simply never runs —
@@ -317,10 +329,10 @@ public final class Main {
             // It runs beside the saga consumer and only when there IS a broker — without one there
             // is no saga, so there are no marks and nothing to watch (the same coupling the two
             // Spring participants get for free from @EnableScheduling)
-            ErasureBacklogWatch backlogWatch = new ErasureBacklogWatch(
-                    new com.jrobertgardzinski.collections.usecase.WatchErasureBacklog(
+            ErasureBacklogWatch backlogWatch = new ErasureBacklogWatch(new ErasureBacklogService(runner,
+                    new WatchErasureBacklog(
                             erasure, com.jrobertgardzinski.collections.config.ErasureTolerance.DEFAULT,
-                            observations, Clock.systemUTC()));
+                            observations, Clock.systemUTC())));
             Thread.ofVirtual().name("erasure-backlog-watch").start(() -> {
                 while (!Thread.currentThread().isInterrupted()) {
                     backlogWatch.check();

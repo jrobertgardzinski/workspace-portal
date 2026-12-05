@@ -3,9 +3,9 @@ package com.jrobertgardzinski.collections.infrastructure;
 import com.jrobertgardzinski.identity.UserId;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.jrobertgardzinski.collections.application.ListItems;
-import com.jrobertgardzinski.collections.application.RemoveItem;
-import com.jrobertgardzinski.collections.application.SaveItem;
+import com.jrobertgardzinski.collections.application.CollectionService;
+import com.jrobertgardzinski.collections.orchestration.RemoveItem;
+import com.jrobertgardzinski.collections.orchestration.SaveItem;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import io.helidon.http.HeaderNames;
 import io.helidon.http.Status;
@@ -42,16 +42,12 @@ public class CollectionsApi implements HttpService {
     private static final int MAX_ITEM_TYPE_LENGTH = 64;
     private static final int MAX_ITEM_ID_LENGTH = 128;
 
-    private final SaveItem saveItem;
-    private final RemoveItem removeItem;
-    private final ListItems listItems;
+    private final CollectionService collections;
     private final SecurityGate gate;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public CollectionsApi(SaveItem saveItem, RemoveItem removeItem, ListItems listItems, SecurityGate gate) {
-        this.saveItem = saveItem;
-        this.removeItem = removeItem;
-        this.listItems = listItems;
+    public CollectionsApi(CollectionService collections, SecurityGate gate) {
+        this.collections = collections;
         this.gate = gate;
     }
 
@@ -73,9 +69,12 @@ public class CollectionsApi implements HttpService {
             refuse(res, Status.BAD_REQUEST_400, tooLong);
             return;
         }
-        SaveItem.Status status = saveItem.execute(caller.get().userId(),
-                req.path().pathParameters().get("collection"), itemOf(req));
-        res.status(status == SaveItem.Status.SAVED ? Status.CREATED_201 : Status.OK_200).send();
+        SaveItem.Result result = collections.save(caller.get().userId(),
+                req.path().pathParameters().get("collection"), itemTypeOf(req), itemIdOf(req));
+        res.status(switch (result) {
+            case SaveItem.Result.Saved saved -> Status.CREATED_201;
+            case SaveItem.Result.AlreadySaved alreadySaved -> Status.OK_200;
+        }).send();
     }
 
     private void remove(ServerRequest req, ServerResponse res) {
@@ -89,12 +88,10 @@ public class CollectionsApi implements HttpService {
             refuse(res, Status.BAD_REQUEST_400, tooLong);
             return;
         }
-        RemoveItem.Status status = removeItem.execute(user.get(),
-                req.path().pathParameters().get("collection"), itemOf(req));
-        if (status == RemoveItem.Status.REMOVED) {
-            res.status(Status.NO_CONTENT_204).send();
-        } else {
-            refuse(res, Status.NOT_FOUND_404, "NOT_SAVED");
+        switch (collections.remove(user.get(),
+                req.path().pathParameters().get("collection"), itemTypeOf(req), itemIdOf(req))) {
+            case RemoveItem.Result.Removed removed -> res.status(Status.NO_CONTENT_204).send();
+            case RemoveItem.Result.NotSaved notSaved -> refuse(res, Status.NOT_FOUND_404, "NOT_SAVED");
         }
     }
 
@@ -109,7 +106,7 @@ public class CollectionsApi implements HttpService {
             return;
         }
         ArrayNode array = mapper.createArrayNode();
-        for (ItemRef item : listItems.execute(user.get(), req.path().pathParameters().get("collection"))) {
+        for (ItemRef item : collections.list(user.get(), req.path().pathParameters().get("collection")).items()) {
             array.addObject().put("itemType", item.itemType()).put("itemId", item.itemId());
         }
         try {
@@ -152,9 +149,12 @@ public class CollectionsApi implements HttpService {
         return null;
     }
 
-    private static ItemRef itemOf(ServerRequest req) {
-        return new ItemRef(req.path().pathParameters().get("itemType"),
-                req.path().pathParameters().get("itemId"));
+    private static String itemTypeOf(ServerRequest req) {
+        return req.path().pathParameters().get("itemType");
+    }
+
+    private static String itemIdOf(ServerRequest req) {
+        return req.path().pathParameters().get("itemId");
     }
 
     private Optional<Caller> authenticate(ServerRequest req) {
