@@ -3,7 +3,9 @@ package com.jrobertgardzinski.comments.infrastructure;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.comments.domain.CommentErasure;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.comments.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.comments.orchestration.WatchErasureBacklog;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.comments.config.ErasureTolerance;
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.Observation;
@@ -51,7 +53,22 @@ class ObservabilityIsOptionalTest {
     private static final List<Path> ABOVE_INFRASTRUCTURE = List.of(
             Path.of("../comments-domain/src/main/java"),
             Path.of("../comments-config/src/main/java"),
+            Path.of("../comments-usecase/src/main/java"),
+            Path.of("../comments-orchestration/src/main/java"),
             Path.of("../comments-application/src/main/java"));
+
+    /** No transaction engine at all: the work below is a read with nothing to commit. */
+    private static final Transactions NO_DATABASE = new Transactions() {
+        @Override
+        public <T> T inTransaction(java.util.function.Supplier<T> work) {
+            return work.get();
+        }
+
+        @Override
+        public <T> T inReadOnlyTransaction(java.util.function.Supplier<T> work) {
+            return work.get();
+        }
+    };
 
     /**
      * Vendor words, not concepts. {@code observ} is deliberately absent: {@code Observation} and
@@ -84,9 +101,10 @@ class ObservabilityIsOptionalTest {
         Instant markedAt = Instant.parse("2026-08-08T10:00:00Z");
         Observations<Observation> silence = observation -> { };
 
-        Observation.ErasureBacklog said = new WatchErasureBacklog(holding(markedAt),
-                new ErasureTolerance(Duration.ofMinutes(30)), silence,
-                Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)).execute();
+        Observation.ErasureBacklog said = new OrchestrationRunner(NO_DATABASE).run(
+                new WatchErasureBacklog(holding(markedAt), new ErasureTolerance(Duration.ofMinutes(30)), silence,
+                        Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)),
+                new WatchErasureBacklog.Input());
 
         // the obligation is still counted and still answered to the caller; the only thing missing
         // is somebody to tell — which is what "no watcher" means and all it may mean

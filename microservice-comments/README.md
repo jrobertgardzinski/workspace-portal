@@ -10,8 +10,9 @@ process:
 | --- | --- | --- |
 | `comments-domain` | the comment, its status, the leaver, the facts this service states | the JDK, `user-id`, `voting` |
 | `comments-config` | the typed dials: rate limit, erasure tolerance | the JDK |
-| `comments-usecase` | the use cases that take comments DOWN: a whole thread when its meme goes, one leaver's comments wherever they are | domain, config, `user-id`, `purge-rule`, `observation` |
-| `comments-application` | the use cases that put comments UP and read them, and their ports | domain, `user-id`, `voting`, `purge-rule` |
+| `comments-usecase` | the use cases that take comments DOWN: a whole thread when its meme goes, one leaver's comments wherever they are; and the ports no domain object needs (`MemeDirectory`, `CommentModeration`) | domain, config, `user-id`, `purge-rule`, `observation` |
+| `comments-orchestration` | the scenarios, each with its transaction promise: `VoteOnComment`, `DeleteComment`, `HideComment` are all or nothing; `ListComments` and `WatchErasureBacklog` read only; `AddComment` asks the meme service first and saves in a step of its own. Nested `Input`, named `Result` | usecase, domain, `voting`, `orchestration` |
+| `comments-application` | the bridge: `CommentService` and `ErasureBacklogService` hand scenarios to the runner | orchestration |
 | `comments_account-closure` | this service's part in ONE cross-service process: what happens to a person's comments when they leave | system, domain, `account-closure`, `purge-rule`, `unit-of-work`, `observation` |
 | `comments_meme-deletion` | this service's hop of the OTHER cross-service process: a meme goes, so its conversation goes, and whoever held those comments is told which ones | system, domain, `meme-deletion`, `unit-of-work` |
 | `comments-infrastructure` | HTTP, JDBC, Kafka, Flyway, the probes, `main()` | everything |
@@ -29,6 +30,11 @@ to a person's comments — with no Kafka, no database and no Spring in the way.
 `comments-usecase` sits BELOW `comments-application` (2026-10-02): taking content down is reached
 by the saga participants without going through the use cases that put content up, so the
 participants depend on it and not on `comments-application`.
+
+A framework is allowed in `comments-infrastructure` only: the Enforcer rule
+`framework-stays-in-infrastructure` fails the build when anything above it reaches Spring
+(2026-12-05). Infrastructure runs every scenario through ONE `OrchestrationRunner` on Spring's
+transaction manager (`SpringTransactions`), and times every run as `orchestration.runs`.
 
 They are modules and not packages because a package boundary is a convention and a classpath is
 not. Until 2026-09-24 this service built ONE artifact that the Spring Boot plugin repackaged, so

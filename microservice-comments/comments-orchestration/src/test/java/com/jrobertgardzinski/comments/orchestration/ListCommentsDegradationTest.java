@@ -1,5 +1,6 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
+import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentStatus;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
@@ -25,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The listing must survive the vote store being down: comments still come back, with their
  * tallies marked unknown (null) — votes are a side dish, not the meal.
  */
-@Epic("Use case")
+@Epic("Scenario")
 @Feature("List comments")
 @Story("Vote store degradation")
 class ListCommentsDegradationTest {
@@ -78,8 +79,8 @@ class ListCommentsDegradationTest {
     @Test
     @DisplayName("when the vote store throws, the thread lists with null tallies instead of failing")
     void listing_survives_a_dead_vote_store() {
-        ListComments.Page page = new ListComments(repository, noModeration, downVotes)
-                .execute("m1", Optional.of(ALICE), 0, 10);
+        ListComments.Page page = Direct.run(new ListComments(repository, noModeration, downVotes),
+                new ListComments.Input("m1", Optional.of(ALICE), 0, 10));
 
         assertEquals(2, page.comments().size());
         assertTrue(page.comments().stream().allMatch(entry -> entry.tally() == null),
@@ -103,8 +104,8 @@ class ListCommentsDegradationTest {
             public void purgeVoter(String voter) { }
         };
 
-        ListComments.Page page = new ListComments(repository, noModeration, healthy)
-                .execute("m1", Optional.of(ALICE), 0, 10);
+        ListComments.Page page = Direct.run(new ListComments(repository, noModeration, healthy),
+                new ListComments.Input("m1", Optional.of(ALICE), 0, 10));
 
         assertEquals(new VoteTally(3, Optional.of(VoteDirection.UP)), page.comments().get(0).tally());
         assertEquals(new VoteTally(0, Optional.empty()), page.comments().get(1).tally());

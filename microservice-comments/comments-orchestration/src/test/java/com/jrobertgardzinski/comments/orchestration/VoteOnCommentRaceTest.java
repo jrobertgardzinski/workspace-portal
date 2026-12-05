@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * controller already renders as its check-then-act 404 — instead of letting the store's refusal
  * escape as a 500.
  */
-@Epic("Use case")
+@Epic("Scenario")
 @Feature("Vote on comment")
 @Story("Race with deletion")
 class VoteOnCommentRaceTest {
@@ -62,10 +62,10 @@ class VoteOnCommentRaceTest {
     @Test
     @DisplayName("a comment deleted mid-vote reads as 'no such comment', not as an error")
     void deleted_mid_vote_is_an_empty_result() {
-        Optional<VoteTally> tally = new VoteOnComment(repository, commentGoneMidVote)
-                .execute("m1", "c1", VOTER, VoteDirection.UP);
+        VoteOnComment.Result tally = Direct.run(new VoteOnComment(repository, commentGoneMidVote),
+                new VoteOnComment.Input("m1", "c1", VOTER, () -> VoteDirection.UP));
 
-        assertEquals(Optional.empty(), tally,
+        assertEquals(new VoteOnComment.Result.NoSuchComment(), tally,
                 "the FK refusal must collapse into the same answer as a failed existence check");
     }
 }

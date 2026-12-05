@@ -1,7 +1,9 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
+import com.jrobertgardzinski.comments.usecase.CommentModeration;
+import com.jrobertgardzinski.orchestration.AllOrNothing;
 
 import java.util.Optional;
 
@@ -9,9 +11,15 @@ import java.util.Optional;
  * Hide or reveal a comment — a moderator-only soft touch. Unlike deletion (which the author may do
  * to their own), hiding is a moderator's judgement over anyone's comment: it stays in the thread
  * as a tombstone rather than vanishing. The boundary decides who is a moderator (from the roles
- * microservice-security reports); this use case enforces that only they may flip the flag.
+ * microservice-security reports); this scenario enforces that only they may flip the flag.
+ *
+ * <p>All or nothing: the comment is found under its thread and flagged in one transaction.
  */
-public class HideComment {
+public final class HideComment extends AllOrNothing<HideComment.Input, HideComment.Result> {
+
+    /** @param hidden the flag as the moderator stated it; a body that stated nothing never gets here */
+    public record Input(String memeId, String commentId, boolean hidden, boolean callerIsModerator) {
+    }
 
     public enum Status { UPDATED, FORBIDDEN, NO_SUCH_COMMENT }
 
@@ -31,7 +39,12 @@ public class HideComment {
         this.moderation = moderation;
     }
 
-    public Result execute(String memeId, String commentId, boolean hidden, boolean callerIsModerator) {
+    @Override
+    protected Result execute(Input input) {
+        String memeId = input.memeId();
+        String commentId = input.commentId();
+        boolean hidden = input.hidden();
+        boolean callerIsModerator = input.callerIsModerator();
         if (!callerIsModerator) {
             return new Result(Status.FORBIDDEN);
         }

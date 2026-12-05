@@ -1,20 +1,28 @@
 package com.jrobertgardzinski.comments.infrastructure;
 
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.comments.application.AddComment;
-import com.jrobertgardzinski.comments.application.CommentModeration;
+import com.jrobertgardzinski.comments.application.CommentService;
+import com.jrobertgardzinski.comments.application.ErasureBacklogService;
+import com.jrobertgardzinski.comments.orchestration.AddComment;
+import com.jrobertgardzinski.comments.orchestration.WatchErasureBacklog;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.Transactions;
+import com.jrobertgardzinski.orchestration.spring.SpringTransactions;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
-import com.jrobertgardzinski.comments.application.DeleteComment;
+import com.jrobertgardzinski.comments.orchestration.DeleteComment;
 import com.jrobertgardzinski.comments.usecase.DeleteThread;
-import com.jrobertgardzinski.comments.application.HideComment;
-import com.jrobertgardzinski.comments.application.ListComments;
+import com.jrobertgardzinski.comments.orchestration.HideComment;
+import com.jrobertgardzinski.comments.orchestration.ListComments;
 import com.jrobertgardzinski.comments.domain.CommentErasure;
 import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
-import com.jrobertgardzinski.comments.application.MemeDirectory;
+import com.jrobertgardzinski.comments.usecase.MemeDirectory;
 import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
-import com.jrobertgardzinski.comments.application.VoteOnComment;
+import com.jrobertgardzinski.comments.orchestration.VoteOnComment;
 import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.comments.config.RateLimit;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,17 +40,19 @@ import java.util.Optional;
  * Wires the framework-free use cases as beans and lets the gallery UI (served by
  * microservice-memes) call this service cross-origin.
  *
- * <p>The multi-step teardown use cases (delete a comment, purge a leaver, drop a thread) are
- * wrapped in a transaction HERE, as bean decorators — one crash can no longer leave votes without
- * their comment or half a purged account. The use cases themselves stay framework-free; the
- * boundary owns the transaction, exactly like it owns HTTP and Kafka.
+ * <p>The scenarios are handed to ONE runner, which keeps each one's transaction promise on Spring's
+ * own transaction manager ({@link SpringTransactions}); deleting a comment is all or nothing
+ * because its scenario says so. The saga's teardown use cases (purge a leaver, drop a thread) are
+ * still wrapped HERE, as bean decorators, until the saga's participants run through the runner as
+ * well — one crash can no longer leave half a purged account. The use cases themselves stay
+ * framework-free; the boundary owns the transaction, exactly like it owns HTTP and Kafka.
  */
 @Configuration
 class CommentsConfig {
 
     @Bean
-    AddComment addComment(MemeDirectory memeDirectory, CommentRepository commentRepository) {
-        return new AddComment(memeDirectory, commentRepository);
+    AddComment addComment(Transactions transactions, MemeDirectory memeDirectory, CommentRepository commentRepository) {
+        return new AddComment(transactions, memeDirectory, commentRepository);
     }
 
     @Bean
@@ -62,17 +72,9 @@ class CommentsConfig {
     }
 
     @Bean
-    DeleteComment deleteComment(CommentRepository commentRepository, CommentVotes commentVotes,
-                                PlatformTransactionManager transactionManager) {
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        // purge votes + delete comment must land or fail together
-        return new DeleteComment(commentRepository, commentVotes) {
-            @Override
-            public Result execute(String memeId, String commentId,
-                                  com.jrobertgardzinski.identity.UserId caller, boolean callerIsModerator) {
-                return tx.execute(status -> super.execute(memeId, commentId, caller, callerIsModerator));
-            }
-        };
+    DeleteComment deleteComment(CommentRepository commentRepository, CommentVotes commentVotes) {
+        // all or nothing by its kind: purge votes + delete comment land or fail together
+        return new DeleteComment(commentRepository, commentVotes);
     }
 
     @Bean
@@ -99,13 +101,12 @@ class CommentsConfig {
     }
 
     @Bean
-    com.jrobertgardzinski.comments.usecase.WatchErasureBacklog watchErasureBacklog(
+    WatchErasureBacklog watchErasureBacklog(
             CommentErasure erasure,
             com.jrobertgardzinski.comments.config.ErasureTolerance tolerance,
             com.jrobertgardzinski.observation.Observations<com.jrobertgardzinski.comments.domain.Observation> observations,
             java.time.Clock clock) {
-        return new com.jrobertgardzinski.comments.usecase.WatchErasureBacklog(
-                erasure, tolerance, observations, clock);
+        return new WatchErasureBacklog(erasure, tolerance, observations, clock);
     }
 
     @Bean
@@ -178,6 +179,36 @@ class CommentsConfig {
         // depends on whether a broker exists is one more difference between what is tested and what
         // runs. Injectable, not Clock.systemUTC() inline, so a test can steer time.
         return java.time.Clock.systemUTC();
+    }
+
+    @Bean
+    Transactions transactions(PlatformTransactionManager transactionManager) {
+        return new SpringTransactions(transactionManager);
+    }
+
+    /**
+     * One runner for every scenario of the service. Every run is timed on the metrics endpoint when
+     * there is a registry to time it on; without one the runner tells nobody, and runs the same.
+     */
+    @Bean
+    OrchestrationRunner orchestrationRunner(Transactions transactions, ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
+        return registry == null
+                ? new OrchestrationRunner(transactions)
+                : new OrchestrationRunner(transactions, new OrchestrationMetrics(registry),
+                        com.jrobertgardzinski.orchestration.Inbox.NONE);
+    }
+
+    @Bean
+    CommentService commentService(OrchestrationRunner runner, AddComment addComment, ListComments listComments,
+                                  VoteOnComment voteOnComment, DeleteComment deleteComment,
+                                  HideComment hideComment) {
+        return new CommentService(runner, addComment, listComments, voteOnComment, deleteComment, hideComment);
+    }
+
+    @Bean
+    ErasureBacklogService erasureBacklogService(OrchestrationRunner runner, WatchErasureBacklog watchErasureBacklog) {
+        return new ErasureBacklogService(runner, watchErasureBacklog);
     }
 
     @Bean

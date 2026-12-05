@@ -1,5 +1,6 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
+import com.jrobertgardzinski.comments.usecase.MemeDirectory;
 import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
@@ -44,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
  * pins as its own scenario — and was neither enforced nor declared. A registry that quietly omits
  * the interesting cases is worse than no registry, because it reads like proof.
  */
-@Epic("Use case")
+@Epic("Scenario")
 @Feature("Idempotent commands")
 class IdempotentCommandsTest {
 
@@ -96,8 +97,8 @@ class IdempotentCommandsTest {
 
         final Map<String, Boolean> hidden = new HashMap<>();
 
-        final com.jrobertgardzinski.comments.application.CommentModeration moderation =
-                new com.jrobertgardzinski.comments.application.CommentModeration() {
+        final com.jrobertgardzinski.comments.usecase.CommentModeration moderation =
+                new com.jrobertgardzinski.comments.usecase.CommentModeration() {
                     public void setHidden(String commentId, boolean isHidden) {
                         hidden.put(commentId, isHidden);
                     }
@@ -138,17 +139,18 @@ class IdempotentCommandsTest {
     private static Map<String, Consumer<World>> commands() {
         Map<String, Consumer<World>> c = new LinkedHashMap<>();
         c.put("delete a comment (author's own)",
-                w -> new DeleteComment(w.repository, w.commentVotes)
-                        .execute("m1", "c1", ALICE, false));
+                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes),
+                        new DeleteComment.Input("m1", "c1", ALICE, false)));
         c.put("delete a comment that is not there",
-                w -> new DeleteComment(w.repository, w.commentVotes)
-                        .execute("m1", "ghost", ALICE, false));
+                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes),
+                        new DeleteComment.Input("m1", "ghost", ALICE, false)));
         c.put("delete a whole thread",
                 w -> new DeleteThread(w.repository, w.erasure, w.commentVotes).execute("m1"));
         // hiding was idempotent all along and simply was not enforced — three of six commands were
         // in this map, which is not "every command" however the javadoc read
         c.put("hide a comment (moderator)",
-                w -> new HideComment(w.repository, w.moderation).execute("m1", "c1", true, true));
+                w -> Direct.run(new HideComment(w.repository, w.moderation),
+                        new HideComment.Input("m1", "c1", true, true)));
         c.put("mark a leaver's comments for erasure",
                 w -> new MarkUserCommentsForErasure(w.erasure, CLOCK).execute(ALICE));
         c.put("compensate: mark, then restore",
@@ -189,13 +191,13 @@ class IdempotentCommandsTest {
         // which is exactly what a declared exception is for. Left undeclared, the next person to
         // read the law above would have taken this command for an oversight and "fixed" it.
         World once = new World();
-        new VoteOnComment(once.repository, once.commentVotes)
-                .execute("m1", "c1", DAVE, VoteDirection.UP);
+        Direct.run(new VoteOnComment(once.repository, once.commentVotes),
+                new VoteOnComment.Input("m1", "c1", DAVE, () -> VoteDirection.UP));
         World twice = new World();
-        new VoteOnComment(twice.repository, twice.commentVotes)
-                .execute("m1", "c1", DAVE, VoteDirection.UP);
-        new VoteOnComment(twice.repository, twice.commentVotes)
-                .execute("m1", "c1", DAVE, VoteDirection.UP);
+        Direct.run(new VoteOnComment(twice.repository, twice.commentVotes),
+                new VoteOnComment.Input("m1", "c1", DAVE, () -> VoteDirection.UP));
+        Direct.run(new VoteOnComment(twice.repository, twice.commentVotes),
+                new VoteOnComment.Input("m1", "c1", DAVE, () -> VoteDirection.UP));
 
         assertNotEquals(once.fingerprint(), twice.fingerprint(),
                 "the same vote cast twice is a retraction — the exception the ADR must name");
@@ -206,10 +208,13 @@ class IdempotentCommandsTest {
     void add_comment_is_the_declared_exception() {
         World once = new World();
         MemeDirectory anyMeme = memeId -> true;
-        new AddComment(anyMeme, once.repository).execute("m1", SOMEBODY, "hello");
+        Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, once.repository),
+                new AddComment.Input("m1", SOMEBODY, "hello"));
         World twice = new World();
-        new AddComment(anyMeme, twice.repository).execute("m1", SOMEBODY, "hello");
-        new AddComment(anyMeme, twice.repository).execute("m1", SOMEBODY, "hello");
+        Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, twice.repository),
+                new AddComment.Input("m1", SOMEBODY, "hello"));
+        Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, twice.repository),
+                new AddComment.Input("m1", SOMEBODY, "hello"));
         assertNotEquals(once.repository.countByMeme("m1"), twice.repository.countByMeme("m1"),
                 "two identical calls are two comments — the exception the ADR names, proven");
     }

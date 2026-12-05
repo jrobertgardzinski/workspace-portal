@@ -1,15 +1,13 @@
 package com.jrobertgardzinski.comments.infrastructure;
 
-import com.jrobertgardzinski.comments.application.AddComment;
-import com.jrobertgardzinski.comments.application.CommentWithScore;
-import com.jrobertgardzinski.comments.application.DeleteComment;
-import com.jrobertgardzinski.comments.application.HideComment;
-import com.jrobertgardzinski.comments.application.ListComments;
-import com.jrobertgardzinski.comments.application.VoteOnComment;
+import com.jrobertgardzinski.comments.application.CommentService;
+import com.jrobertgardzinski.comments.orchestration.AddComment;
+import com.jrobertgardzinski.comments.orchestration.DeleteComment;
+import com.jrobertgardzinski.comments.orchestration.HideComment;
+import com.jrobertgardzinski.comments.orchestration.ListComments.CommentWithScore;
+import com.jrobertgardzinski.comments.orchestration.VoteOnComment;
 import com.jrobertgardzinski.comments.config.RateLimit;
 import com.jrobertgardzinski.comments.domain.Comment;
-import com.jrobertgardzinski.voting.VoteDirection;
-import com.jrobertgardzinski.voting.VoteTally;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,21 +48,12 @@ class CommentController {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PAGE_SIZE = 50;
 
-    private final AddComment addComment;
-    private final ListComments listComments;
-    private final VoteOnComment voteOnComment;
-    private final DeleteComment deleteComment;
-    private final HideComment hideComment;
+    private final CommentService comments;
     private final RateLimit commentRate;
 
-    CommentController(AddComment addComment, ListComments listComments, VoteOnComment voteOnComment,
-                      DeleteComment deleteComment, HideComment hideComment, RateLimit commentRate,
+    CommentController(CommentService comments, RateLimit commentRate,
                       com.jrobertgardzinski.authors.AuthorDirectory authors) {
-        this.addComment = addComment;
-        this.listComments = listComments;
-        this.voteOnComment = voteOnComment;
-        this.deleteComment = deleteComment;
-        this.hideComment = hideComment;
+        this.comments = comments;
         this.commentRate = commentRate;
         this.authors = authors;
     }
@@ -87,10 +76,11 @@ class CommentController {
             return ResponseEntity.status(429).header("Retry-After", "60")
                     .body(Map.of("status", "RATE_LIMITED", "detail", "you are commenting too fast"));
         }
-        return addComment.execute(memeId, authorId, request.text())
-                .<ResponseEntity<?>>map(comment ->
-                        ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", comment.id())))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        return switch (comments.add(memeId, authorId, request.text())) {
+            case AddComment.Result.Added added ->
+                    ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", added.comment().id()));
+            case AddComment.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+        };
     }
 
     @GetMapping
@@ -107,7 +97,7 @@ class CommentController {
         // and both the cap and the number it stands for list nothing. (The gallery's own listing
         // in microservice-memes takes the same care, 1c86a5a.)
         int offset = (int) Math.min((long) Math.max(0, page) * limit, Integer.MAX_VALUE);
-        return listComments.execute(memeId, Optional.ofNullable(viewer), offset, limit)
+        return comments.list(memeId, Optional.ofNullable(viewer), offset, limit)
                 .comments().stream().map(this::toBody).toList();
     }
 
@@ -148,7 +138,7 @@ class CommentController {
         }
         boolean moderator = roles != null && (roles.contains("MODERATOR") || roles.contains("ADMIN"));
         boolean hidden = request.hidden();
-        HideComment.Result result = hideComment.execute(memeId, commentId, hidden, moderator);
+        HideComment.Result result = comments.hide(memeId, commentId, hidden, moderator);
         return switch (result.status()) {
             case UPDATED -> ResponseEntity.ok(Map.of("status", hidden ? "HIDDEN" : "REVEALED", "id", commentId));
             case FORBIDDEN -> ResponseEntity.status(403).body(Map.of("status", "NOT_A_MODERATOR",
@@ -163,21 +153,19 @@ class CommentController {
                            @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER_ID)
                            com.jrobertgardzinski.identity.UserId voter,
                            @RequestBody VoteRequest request) {
-        Optional<VoteDirection> direction = parseDirection(request);
-        if (direction.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "INVALID_DIRECTION"));
-        }
-        Optional<VoteTally> tally = voteOnComment.execute(memeId, commentId, voter, direction.get());
-        if (tally.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-        Map<String, Object> body = new HashMap<>();
-        body.put("score", tally.get().score());
-        body.put("myVote", tally.get().voterChoice().map(Enum::name).orElse(null));
-        return ResponseEntity.ok(body);
+        return switch (comments.vote(memeId, commentId, voter, request.direction())) {
+            case VoteOnComment.Result.Tallied tallied -> {
+                Map<String, Object> body = new HashMap<>();
+                body.put("score", tallied.tally().score());
+                body.put("myVote", tallied.tally().voterChoice().map(Enum::name).orElse(null));
+                yield ResponseEntity.ok(body);
+            }
+            case VoteOnComment.Result.NoSuchComment noSuchComment -> ResponseEntity.notFound().build();
+            case VoteOnComment.Result.UnreadableDirection unreadable ->
+                    ResponseEntity.badRequest().body(Map.of("status", "INVALID_DIRECTION"));
+        };
     }
 
-    /** Remove a comment: its author may remove their own, a MODERATOR may remove anyone's. */
     @DeleteMapping("/{commentId}")
     ResponseEntity<?> delete(@PathVariable("memeId") String memeId,
                              @PathVariable("commentId") String commentId,
@@ -186,7 +174,7 @@ class CommentController {
                              @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_ROLES,
                                      required = false) java.util.Set<String> roles) {
         boolean moderator = roles != null && (roles.contains("MODERATOR") || roles.contains("ADMIN"));
-        DeleteComment.Result result = deleteComment.execute(memeId, commentId, caller, moderator);
+        DeleteComment.Result result = comments.delete(memeId, commentId, caller, moderator);
         return switch (result.status()) {
             case DELETED -> ResponseEntity.ok(Map.of("status", "DELETED", "id", commentId,
                     "by", result.byModerator() ? "MODERATOR" : "AUTHOR"));
@@ -205,13 +193,4 @@ class CommentController {
     }
 
     private static final String DELETED_ACCOUNT = "deleted account";
-
-
-    private static Optional<VoteDirection> parseDirection(VoteRequest request) {
-        try {
-            return Optional.of(VoteDirection.valueOf(String.valueOf(request.direction()).trim().toUpperCase()));
-        } catch (IllegalArgumentException invalid) {
-            return Optional.empty();
-        }
-    }
 }

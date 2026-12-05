@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.usecase;
 
 /**
  * Port to microservice-memes: does this meme exist? Comments never attach to ghosts. The HTTP

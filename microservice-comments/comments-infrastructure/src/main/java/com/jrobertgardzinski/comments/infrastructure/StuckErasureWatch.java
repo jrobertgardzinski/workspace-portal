@@ -1,15 +1,16 @@
 package com.jrobertgardzinski.comments.infrastructure;
 
-import com.jrobertgardzinski.comments.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.comments.application.ErasureBacklogService;
 import com.jrobertgardzinski.comments.domain.Observation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.TransactionException;
 import org.springframework.stereotype.Component;
 
 /**
- * The clock behind {@link WatchErasureBacklog}, and nothing else.
+ * The clock behind {@code WatchErasureBacklog}, and nothing else.
  *
  * <p>What it used to be: the query, the threshold, the decision and the gauge in one class in
  * infrastructure. What is left is what genuinely belongs to a framework — a schedule, and the
@@ -24,9 +25,9 @@ class StuckErasureWatch {
 
     private static final Logger LOG = LoggerFactory.getLogger(StuckErasureWatch.class);
 
-    private final WatchErasureBacklog watchBacklog;
+    private final ErasureBacklogService watchBacklog;
 
-    StuckErasureWatch(WatchErasureBacklog watchBacklog) {
+    StuckErasureWatch(ErasureBacklogService watchBacklog) {
         this.watchBacklog = watchBacklog;
     }
 
@@ -34,8 +35,10 @@ class StuckErasureWatch {
     void watch() {
         Observation.ErasureBacklog backlog;
         try {
-            backlog = watchBacklog.execute();
-        } catch (DataAccessException unreadable) {
+            backlog = watchBacklog.watch();
+        } catch (DataAccessException | TransactionException unreadable) {
+            // TransactionException too: the scenario reads in a transaction of its own now, and a
+            // database that cannot even open one says so in the transaction manager's vocabulary
             // loud, never fatal — and nothing is stated, so the gauge KEEPS its last value:
             // reporting zero would turn a failed read into "the backlog is clear"
             LOG.error("could not read the erasure backlog — the gauge keeps its last value", unreadable);

@@ -5,7 +5,7 @@ import com.jrobertgardzinski.comments.domain.CommentStatus;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
-import com.jrobertgardzinski.comments.application.DeleteComment;
+import com.jrobertgardzinski.comments.application.CommentService;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.voting.VoteDirection;
@@ -36,10 +36,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The transaction decorators in {@link CommentsConfig} are the only thing standing between a
- * mid-teardown crash and half-done state — nothing else guarded them until this test. It takes
- * the DECORATED beans from the context (not freshly built use cases), makes the LAST port call of
- * a teardown blow up, and asserts on the real database that the earlier steps were rolled back.
+ * The transactions around a teardown — the runner's around the {@code DeleteComment} scenario,
+ * the decorators in {@link CommentsConfig} around the saga's use cases — are the only thing
+ * standing between a mid-teardown crash and half-done state. This test takes the beans from the
+ * context (not freshly built use cases), makes the LAST port call of a teardown blow up, and
+ * asserts on the real database that the earlier steps were rolled back.
  *
  * <p>The thread cascade is here for a second reason: its COMMENTS_DELETED announcement has no
  * outbox behind it, so "a rollback never announces" rests entirely on the announcement living
@@ -124,7 +125,7 @@ class TransactionalDecoratorsTest {
     }
 
     @Autowired
-    DeleteComment deleteComment;         // the decorated bean, transaction included
+    CommentService comments;             // DeleteComment through the runner, transaction included
     @Autowired
     PurgeUserComments purgeUserComments; // likewise
     @Autowired
@@ -159,10 +160,10 @@ class TransactionalDecoratorsTest {
 
         FailingPorts.failDeleteOf.add(commentId);
         assertThrows(DataAccessResourceFailureException.class,
-                () -> deleteComment.execute(memeId, commentId, author, false));
+                () -> comments.delete(memeId, commentId, author, false));
 
         // the vote purge ran first and must have been rolled back with the failed delete —
-        // without the decorator the votes would be gone while the comment survived
+        // without the scenario's transaction the votes would be gone while the comment survived
         assertTrue(repository.find(commentId).isPresent(), "the comment must survive the crash");
         assertEquals(2, voteRows(commentId), "the purged votes must be rolled back");
     }

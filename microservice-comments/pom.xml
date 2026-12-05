@@ -32,10 +32,14 @@
         comments-config         — typed, validated dials: the rate limit and the erasure
                                   tolerance. Pure JDK
         comments-usecase         — the use cases that take comments DOWN: a thread when its meme
-                                  goes, a leaver's comments wherever they are. Below application
-                                  and reachable without it (2026-10-02). Framework-free
-        comments-application    — the use cases that put comments up and read them, and the ports
-                                  they speak through. Framework-free
+                                  goes, a leaver's comments wherever they are; and the ports no
+                                  domain object needs (MemeDirectory, CommentModeration).
+                                  Framework-free
+        comments-orchestration  — the scenarios: what one request does, and the transaction
+                                  promise it keeps (AllOrNothing, ReadOnly, StepByStep). The
+                                  shared runner opens the transactions. Framework-free
+        comments-application    — the bridge: words in, a scenario handed to the runner, its
+                                  answer back. Framework-free
         comments-infrastructure — everything with the outside in it: HTTP, JDBC, Kafka, Flyway,
                                   the probes, and the Spring Boot entry point. THE ONLY MODULE THE
                                   SPRING BOOT PLUGIN REPACKAGES
@@ -57,12 +61,15 @@
         <pact.version>4.7.7</pact.version>
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <!-- only comments-infrastructure may depend on a framework; it sets this to true -->
+        <framework.allowed>false</framework.allowed>
     </properties>
 
     <modules>
         <module>comments-domain</module>
         <module>comments-config</module>
         <module>comments-usecase</module>
+        <module>comments-orchestration</module>
         <module>comments-application</module>
         <module>comments_account-closure</module>
         <module>comments_meme-deletion</module>
@@ -94,6 +101,16 @@
             <dependency>
                 <groupId>com.jrobertgardzinski</groupId>
                 <artifactId>comments-config</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>comments-usecase</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>comments-orchestration</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -252,5 +269,35 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+        <plugins>
+            <plugin>
+                <!-- the framework lives in infrastructure and nowhere below it (shared todo.md,
+                     section 7): domain, config, usecase, orchestration and application are plain
+                     Java, so a scenario can be run and tested without a container. Only the
+                     module that IS the boundary sets framework.allowed. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.6.3</version>
+                <executions>
+                    <execution>
+                        <id>framework-stays-in-infrastructure</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <skip>${framework.allowed}</skip>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.micronaut*</exclude>
+                                        <exclude>org.springframework*</exclude>
+                                        <exclude>io.quarkus*</exclude>
+                                    </excludes>
+                                    <message>A framework below infrastructure: the layers under it stay plain Java.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>

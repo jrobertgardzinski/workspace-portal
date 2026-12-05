@@ -2,7 +2,7 @@ package com.jrobertgardzinski.comments.infrastructure;
 
 import com.jrobertgardzinski.comments.domain.CommentStatus;
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.comments.application.CommentModeration;
+import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;

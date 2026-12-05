@@ -51,8 +51,19 @@ Tylko otwarte rzeczy. Historia = git log.
   leak połączeń: `hiddenIn`/`nsfwIds` używały `.query(...).stream()` (kursor otwarty) —
   przełączone na `.list()` (bliźniaczo w memes `JdbcContentFlags`).
 
-## Otwarte
-- **Po sprzątaniu 2026-10-03 (przegląd warstw) zostaje do decyzji właściciela:**
+## Warstwa orchestration (2026-12-05)
+`comments-orchestration` ze scenariuszami; runner (`OrchestrationRunner` na `SpringTransactions`)
+otwiera transakcje, `comments-application` to cienki most, framework tylko w infrastrukturze
+(Enforcer `framework-stays-in-infrastructure`).
+- `VoteOnComment`, `DeleteComment`, `HideComment` — `AllOrNothing`, każdy przechodzi
+  `AllOrNothingContract` (`CommentsWorld`); `ListComments`, `WatchErasureBacklog` — `ReadOnly`;
+  `AddComment` — `StepByStep`: pytanie do memes idzie POZA transakcją (połączenie z bazą nie
+  czeka na sąsiada), zapis to osobny krok. Dekorator transakcyjny `DeleteComment` zniknął.
+- **Otwarte, krok przekrojowy:** uczestnicy sag (`PurgeCommandsListener`, `MemesEventsListener`,
+  dekoratory `PurgeUserComments`/`DeleteThread`, `comments_*` na `UnitOfWork`) jeszcze nie idą
+  przez runner.
+
+ (przegląd warstw) zostaje do decyzji właściciela:**
   - `CommentRepository.findByMeme(String)` (bez stron) i `countByMeme` nie mają wołającego w
     kodzie produkcyjnym — tylko testy, fejki i adapter. Javadoc `countByMeme` i javadoc
     `ListComments.Page` zapisują POWÓD („no client used the total"), więc to decyzja, nie

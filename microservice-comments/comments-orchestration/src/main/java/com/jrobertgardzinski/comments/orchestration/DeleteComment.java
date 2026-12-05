@@ -1,18 +1,26 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.AllOrNothing;
 
 import java.util.Optional;
 
 /**
  * Remove one comment and its votes, subject to authority: the author may remove their own, a
  * moderator may remove anyone's. The boundary decides who is a moderator (from the roles
- * microservice-security reports); this use case enforces the rule and does the teardown.
+ * microservice-security reports); this scenario enforces the rule and does the teardown.
+ *
+ * <p>All or nothing: the comment's votes and the comment itself go together, and the authority
+ * they went on is read in the same transaction.
  */
-public class DeleteComment {
+public final class DeleteComment extends AllOrNothing<DeleteComment.Input, DeleteComment.Result> {
+
+    /** @param callerIsModerator a MODERATOR or an ADMIN, as the boundary read the caller's roles */
+    public record Input(String memeId, String commentId, UserId caller, boolean callerIsModerator) {
+    }
 
     public enum Status { DELETED, FORBIDDEN, NO_SUCH_COMMENT }
 
@@ -27,7 +35,12 @@ public class DeleteComment {
         this.votes = votes;
     }
 
-    public Result execute(String memeId, String commentId, UserId caller, boolean callerIsModerator) {
+    @Override
+    protected Result execute(Input input) {
+        String memeId = input.memeId();
+        String commentId = input.commentId();
+        UserId caller = input.caller();
+        boolean callerIsModerator = input.callerIsModerator();
         // the address is a comment IN a thread, so the thread is part of it: a comment hanging
         // under another meme is not at this address, and confirming a deletion against it would
         // have every cache, log and audit record the wrong conversation

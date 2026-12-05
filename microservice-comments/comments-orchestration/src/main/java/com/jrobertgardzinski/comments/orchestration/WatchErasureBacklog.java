@@ -1,8 +1,9 @@
-package com.jrobertgardzinski.comments.usecase;
+package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.CommentErasure;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.comments.config.ErasureTolerance;
+import com.jrobertgardzinski.orchestration.ReadOnly;
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.Observation;
 
@@ -27,7 +28,12 @@ import java.util.List;
  * <p>It states the fact on EVERY pass, zero included — the question is "how many right now", so
  * saying nothing would leave yesterday's answer standing as if it were today's.
  */
-public class WatchErasureBacklog {
+public final class WatchErasureBacklog extends ReadOnly<WatchErasureBacklog.Input, Observation.ErasureBacklog> {
+
+    /** The clock asks nothing but "how many now". */
+    public record Input() {
+    }
+
 
     private final CommentErasure erasure;
     private final ErasureTolerance tolerance;
@@ -43,7 +49,8 @@ public class WatchErasureBacklog {
     }
 
     /** Answers what it stated, so a caller can log the detail without asking the database twice. */
-    public Observation.ErasureBacklog execute() {
+    @Override
+    protected Observation.ErasureBacklog execute(Input input) {
         Instant now = clock.instant();
         List<Comment> overdue = erasure.pendingSince(tolerance.overdueBefore(now));
         if (overdue.isEmpty()) {

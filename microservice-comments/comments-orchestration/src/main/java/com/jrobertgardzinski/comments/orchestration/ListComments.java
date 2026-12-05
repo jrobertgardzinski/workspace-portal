@@ -1,9 +1,11 @@
-package com.jrobertgardzinski.comments.application;
+package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
+import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.ReadOnly;
 import com.jrobertgardzinski.voting.VoteTally;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,8 +21,25 @@ import java.util.Set;
  * meme's discussion never ships as one enormous response. The tallies come in one batch read; if
  * the vote store is unavailable, the thread still lists — with the tallies marked unknown (null)
  * rather than the whole page failing over a side dish.
+ *
+ * <p>Read only, one transaction: the page, its moderation flags and its tallies are read from one
+ * snapshot.
  */
-public class ListComments {
+public final class ListComments extends ReadOnly<ListComments.Input, ListComments.Page> {
+
+    /** @param viewer who reads, if anybody signed in: their own ballots and comments are marked */
+    public record Input(String memeId, Optional<UserId> viewer, int offset, int limit) {
+    }
+
+    /**
+     * A comment with its tally through the viewer's eyes — what the listing shows. {@code tally} is
+     * null when the vote store was unavailable at read time (the listing degrades to "score unknown"
+     * instead of failing). {@code hidden} is a moderator's soft flag: readers see a tombstone (no
+     * text), while the author still sees their own with a "hidden by a moderator" note, so a listing
+     * can tell the two apart without a second query.
+     */
+    public record CommentWithScore(Comment comment, VoteTally tally, boolean hidden, boolean viewerIsAuthor) {
+    }
 
     private static final Logger LOG = LoggerFactory.getLogger(ListComments.class);
 
@@ -42,7 +61,12 @@ public class ListComments {
         this.commentVotes = commentVotes;
     }
 
-    public Page execute(String memeId, Optional<UserId> viewer, int offset, int limit) {
+    @Override
+    protected Page execute(Input input) {
+        String memeId = input.memeId();
+        Optional<UserId> viewer = input.viewer();
+        int offset = input.offset();
+        int limit = input.limit();
         Set<String> hidden = moderation.hiddenIn(memeId);
         List<Comment> page = commentRepository.findByMeme(memeId, offset, limit);
         Map<String, VoteTally> tallies = talliesOrNull(page, viewer.map(UserId::toString));

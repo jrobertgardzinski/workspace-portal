@@ -10,6 +10,11 @@
     </parent>
     <artifactId>comments-infrastructure</artifactId>
 
+    <properties>
+        <!-- the one module the framework lives in -->
+        <framework.allowed>true</framework.allowed>
+    </properties>
+
     <!--
       The Spring Boot application: the HTTP boundary, the JDBC adapters, the Kafka listeners and
       producers, Flyway's migrations, the probes and the entry point. This is the deployable, and
@@ -36,14 +41,10 @@
             <artifactId>comments-config</artifactId>
         </dependency>
         <dependency>
-            <!-- the port contracts: this module holds the REFERENCE implementations, so it is the
-                 one whose answers the stand-ins are held to. The version is stated because the
-                 reactor's management pins the ordinary jar and a test-jar is a different artifact. -->
+            <!-- the runner's transactions on Spring's transaction manager -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>comments-application</artifactId>
-            <version>${project.version}</version>
-            <type>test-jar</type>
-            <scope>test</scope>
+            <artifactId>infrastructure-spring-transactions</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
         </dependency>
         <dependency>
             <!-- this service's side of the account-closure saga: the decisions, without the wire.
