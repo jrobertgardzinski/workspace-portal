@@ -23,7 +23,7 @@ import java.util.Optional;
  *
  * <p>Beside the port and published by this module's test-jar, so a consumer that needs the
  * repository axis — the service's own tests, the portal's specs, a suite driving nothing but
- * {@code *-domain} and {@code *-system} — has no reason to write a fourth copy of it.
+ * {@code *-domain} and {@code *-usecase} — has no reason to write a fourth copy of it.
  */
 public class FakeMemeRepository extends FakeMemeErasure implements MemeRepository {
 

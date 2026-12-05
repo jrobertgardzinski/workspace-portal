@@ -5,7 +5,7 @@ import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
 import com.jrobertgardzinski.deletion.CommentsDeleted;
 import com.jrobertgardzinski.deletion.MemeDeleted;
-import com.jrobertgardzinski.memes.system.DeleteMeme;
+import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.memes.domain.MemeEvents;
 import com.jrobertgardzinski.portal.races.Scheduler;
 import com.jrobertgardzinski.portal.races.Wire;

@@ -71,7 +71,7 @@ and Quarkus (`microservice-email`, BCE).
   `ServeMeme`, `MakeThumbnail`, `ViewMeme`, `ListMemes`, `SearchMemesByTag`, `TagMeme`,
   `FlagMeme`, `CastVote`, `ShowMemeVote`, `ShowMemeScores`, `RankMemes`) + three technical ports
   (`ObjectStore`, `ImageEncoder`, `ContentFlags`). No framework.
-- **memes-system** — the use cases that take content DOWN, below the ones that put it up and
+- **memes-usecase** — the use cases that take content DOWN, below the ones that put it up and
   reachable without them: `DeleteMeme`, and the account-closure trio
   `MarkUserContentForErasure` / `PurgeUserContent` / `RestoreUserContent`, plus
   `WatchErasureBacklog`. No framework — so a spec can drive the deletion semantics on domain +

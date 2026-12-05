@@ -2,10 +2,10 @@ package com.jrobertgardzinski.portal.closure2.world;
 
 import com.jrobertgardzinski.comments.domain.FakeCommentRepository;
 import com.jrobertgardzinski.comments.domain.FakeCommentVotes;
-import com.jrobertgardzinski.comments.system.DeleteThread;
-import com.jrobertgardzinski.comments.system.MarkUserCommentsForErasure;
-import com.jrobertgardzinski.comments.system.PurgeUserComments;
-import com.jrobertgardzinski.comments.system.RestoreUserComments;
+import com.jrobertgardzinski.comments.usecase.DeleteThread;
+import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
+import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
+import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.voting.VoteDirection;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The threads: comments-domain's own fake of its ports, and the four comments-system use cases.
+ * The threads: comments-domain's own fake of its ports, and the four comments-usecase use cases.
  *
  * <p><strong>This part announces, its use cases do not.</strong> {@link PurgeUserComments} and
  * {@link DeleteThread} RETURN the ids they destroyed and publish nothing, because in the product

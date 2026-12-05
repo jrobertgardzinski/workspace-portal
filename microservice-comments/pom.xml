@@ -31,7 +31,7 @@
                                   vocabularies, user-id and voting
         comments-config         — typed, validated dials: the rate limit and the erasure
                                   tolerance. Pure JDK
-        comments-system         — the use cases that take comments DOWN: a thread when its meme
+        comments-usecase         — the use cases that take comments DOWN: a thread when its meme
                                   goes, a leaver's comments wherever they are. Below application
                                   and reachable without it (2026-10-02). Framework-free
         comments-application    — the use cases that put comments up and read them, and the ports
@@ -62,7 +62,7 @@
     <modules>
         <module>comments-domain</module>
         <module>comments-config</module>
-        <module>comments-system</module>
+        <module>comments-usecase</module>
         <module>comments-application</module>
         <module>comments_account-closure</module>
         <module>comments_meme-deletion</module>

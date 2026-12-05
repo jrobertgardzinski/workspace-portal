@@ -2,10 +2,10 @@ package com.jrobertgardzinski.comments.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.comments.domain.CommentEvents;
-import com.jrobertgardzinski.comments.system.MarkUserCommentsForErasure;
-import com.jrobertgardzinski.comments.system.PurgeUserComments;
+import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
+import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.comments.system.RestoreUserComments;
+import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
 import io.qameta.allure.Story;

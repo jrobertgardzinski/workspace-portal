@@ -3,7 +3,7 @@ package com.jrobertgardzinski.comments.infrastructure;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.comments.domain.CommentEvents;
-import com.jrobertgardzinski.comments.system.DeleteThread;
+import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
 import com.jrobertgardzinski.deletion.DeletionMessages;
 import com.jrobertgardzinski.deletion.MemeDeleted;

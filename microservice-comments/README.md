@@ -10,7 +10,7 @@ process:
 | --- | --- | --- |
 | `comments-domain` | the comment, its status, the leaver, the facts this service states | the JDK, `user-id`, `voting` |
 | `comments-config` | the typed dials: rate limit, erasure tolerance | the JDK |
-| `comments-system` | the use cases that take comments DOWN: a whole thread when its meme goes, one leaver's comments wherever they are | domain, config, `user-id`, `purge-rule`, `observation` |
+| `comments-usecase` | the use cases that take comments DOWN: a whole thread when its meme goes, one leaver's comments wherever they are | domain, config, `user-id`, `purge-rule`, `observation` |
 | `comments-application` | the use cases that put comments UP and read them, and their ports | domain, `user-id`, `voting`, `purge-rule` |
 | `comments_account-closure` | this service's part in ONE cross-service process: what happens to a person's comments when they leave | system, domain, `account-closure`, `purge-rule`, `unit-of-work`, `observation` |
 | `comments_meme-deletion` | this service's hop of the OTHER cross-service process: a meme goes, so its conversation goes, and whoever held those comments is told which ones | system, domain, `meme-deletion`, `unit-of-work` |
@@ -26,7 +26,7 @@ library the participants speak through. `memes_account-closure` is the other end
 conversation, and neither of them is a layer. Read it and you know what a closing account does
 to a person's comments — with no Kafka, no database and no Spring in the way.
 
-`comments-system` sits BELOW `comments-application` (2026-10-02): taking content down is reached
+`comments-usecase` sits BELOW `comments-application` (2026-10-02): taking content down is reached
 by the saga participants without going through the use cases that put content up, so the
 participants depend on it and not on `comments-application`.
 

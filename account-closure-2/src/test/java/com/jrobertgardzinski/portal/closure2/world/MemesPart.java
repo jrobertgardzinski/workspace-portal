@@ -6,10 +6,10 @@ import com.jrobertgardzinski.memes.domain.FakePurgePolicyOverride;
 import com.jrobertgardzinski.memes.domain.FakeVoteRepository;
 import com.jrobertgardzinski.memes.domain.MemeContentIndex;
 import com.jrobertgardzinski.memes.domain.TagRepository;
-import com.jrobertgardzinski.memes.system.DeleteMeme;
-import com.jrobertgardzinski.memes.system.MarkUserContentForErasure;
-import com.jrobertgardzinski.memes.system.PurgeUserContent;
-import com.jrobertgardzinski.memes.system.RestoreUserContent;
+import com.jrobertgardzinski.memes.usecase.DeleteMeme;
+import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
+import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
+import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.voting.VoteDirection;
 
@@ -19,7 +19,7 @@ import java.util.Optional;
 import static org.mockito.Mockito.mock;
 
 /**
- * The gallery: memes-domain's own fake of its ports, and the four memes-system use cases that act
+ * The gallery: memes-domain's own fake of its ports, and the four memes-usecase use cases that act
  * on a leaver's content. No adapter, no blob store, no broker — the use cases are the real ones.
  *
  * <p>{@link TagRepository} and {@link MemeContentIndex} are mocks, by the verdict of 2026-09-28:

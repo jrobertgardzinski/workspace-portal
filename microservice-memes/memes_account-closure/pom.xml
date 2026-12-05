@@ -64,7 +64,7 @@
         <dependency>
             <!-- the use cases that take content down -->
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>memes-system</artifactId>
+            <artifactId>memes-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
         </dependency>
     </dependencies>

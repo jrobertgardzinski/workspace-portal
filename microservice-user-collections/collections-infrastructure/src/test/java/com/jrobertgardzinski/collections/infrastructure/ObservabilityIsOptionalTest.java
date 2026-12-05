@@ -4,7 +4,7 @@ import static com.jrobertgardzinski.collections.application.TestUsers.u;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.collections.domain.ItemErasure;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.collections.system.WatchErasureBacklog;
+import com.jrobertgardzinski.collections.usecase.WatchErasureBacklog;
 import com.jrobertgardzinski.collections.config.ErasureTolerance;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.collections.domain.ItemStatus;
@@ -56,7 +56,7 @@ class ObservabilityIsOptionalTest {
             Path.of("../collections-domain/src/main/java/com/jrobertgardzinski/collections/domain"),
             Path.of("../collections-config/src/main/java/com/jrobertgardzinski/collections/config"),
             Path.of("../collections-application/src/main/java/com/jrobertgardzinski/collections/application"),
-            Path.of("../collections-system/src/main/java/com/jrobertgardzinski/collections/system"));
+            Path.of("../collections-usecase/src/main/java/com/jrobertgardzinski/collections/usecase"));
 
     /**
      * Vendor words, not concepts. {@code observ} is deliberately absent: {@code Observation} and

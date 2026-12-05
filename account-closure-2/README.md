@@ -10,11 +10,11 @@ The two answer different questions and both answers are worth having:
 |---|---|---|
 | assumes | the design: a thing that commands the parts, collects their answers, waits, gives up | nothing |
 | builds | the real router and the real three participants, plus their adapters' stand-ins | the ports, the fakes beside them, and the use cases |
-| depends on | `*-application`, `*_account-closure`, `offboarding-*` | `*-domain` + `*-system`, and nothing above them |
+| depends on | `*-application`, `*_account-closure`, `offboarding-*` | `*-domain` + `*-usecase`, and nothing above them |
 | costs | ~5000 lines of Java under 312 lines of Gherkin | ~2000 under 275 lines of Gherkin and one drawing |
 
 That dependency line is the whole constraint, and it is what shaped the module: a suite that may
-not reach above `*-system` cannot borrow anybody's orchestration, so it has to say out loud what it
+not reach above `*-usecase` cannot borrow anybody's orchestration, so it has to say out loud what it
 is standing in for.
 
 ## What stands in for what
@@ -35,8 +35,8 @@ is standing in for.
   written down, so a step can say "memes announced" and a later step "collections has heard", and
   the two are visibly different moments. Not fakes of the ports: this is the suite's own wiring.
 
-Everything else is the real thing. The use cases are `memes-system`, `comments-system`,
-`collections-system` and `security-usecase`'s own; the stores are the fakes published beside their
+Everything else is the real thing. The use cases are `memes-usecase`, `comments-usecase`,
+`collections-usecase` and `security-usecase`'s own; the stores are the fakes published beside their
 ports as test-jars; `DeleteAccount` is handed all nine repositories it names, because none of those
 tables has a foreign key and whatever is not named outlives the account.
 

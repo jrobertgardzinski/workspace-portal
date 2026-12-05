@@ -25,7 +25,7 @@ in `specs/`.
 
 Both subjects are stated a second time in `specs-2/`, run by `account-closure-2/` — and from the
 other side: what would have to be true of letting go of somebody's content BEFORE either of those
-two shapes was chosen. That runner reaches no higher than `*-domain` and `*-system`, so it borrows
+two shapes was chosen. That runner reaches no higher than `*-domain` and `*-usecase`, so it borrows
 nobody's orchestration and has to name what it stands in for. The two runners are not alternatives;
 `specs-2/README.md` says what each one answers.
 

@@ -18,7 +18,7 @@
       confirmations, the quorum, the compensation); this one states the chain of facts that any
       decision — one transaction or six services — would have to satisfy.
 
-      So it depends on *-domain and *-system ONLY: the ports, their fakes (published as test-jars
+      So it depends on *-domain and *-usecase ONLY: the ports, their fakes (published as test-jars
       beside the ports) and the use cases. No *-application, no *_account-closure participant, no
       offboarding, no broker, no JDBC. What collects the three parts' answers and deletes the account
       is a state machine written for this suite (world.ClosureProtocol, drawn in README.md) and
@@ -94,7 +94,7 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- the three parts: ports and fakes from *-domain, use cases from *-system -->
+        <!-- the three parts: ports and fakes from *-domain, use cases from *-usecase -->
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>memes-domain</artifactId>
@@ -110,7 +110,7 @@
         </dependency>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>memes-system</artifactId>
+            <artifactId>memes-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
@@ -129,7 +129,7 @@
         </dependency>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>comments-system</artifactId>
+            <artifactId>comments-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
@@ -148,7 +148,7 @@
         </dependency>
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>collections-system</artifactId>
+            <artifactId>collections-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>

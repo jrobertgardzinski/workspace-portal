@@ -2,7 +2,7 @@ package com.jrobertgardzinski.portal.deletion;
 
 import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
-import com.jrobertgardzinski.comments.system.DeleteThread;
+import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
 import com.jrobertgardzinski.deletion.AtomicHopContractTest;
 import com.jrobertgardzinski.deletion.CommentsDeleted;

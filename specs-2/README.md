@@ -62,6 +62,6 @@ Three things these files state and do not settle, each marked in the file where 
 ```
 
 No broker, no database, no HTTP, no container — the two files take milliseconds. The runner
-(`../account-closure-2`) depends on `*-domain` and `*-system` and on nothing else: the ports, the
+(`../account-closure-2`) depends on `*-domain` and `*-usecase` and on nothing else: the ports, the
 fakes published beside them, and the use cases. Everything above those — the adapters, the
 participants, the thing that routes between them — is the part that has not been decided.

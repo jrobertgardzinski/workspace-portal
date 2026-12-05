@@ -23,7 +23,7 @@ Odbiorca: osoba techniczna, która chce w pięć minut zobaczyć łańcuch i jeg
 
 1. **Lokalizacja: `portal/`**, obok `portal-specs`, jako osobny moduł. Nie w `shared/` —
    słownictwo portalu nie mieszka w kernelu (patrz `../shared/CLAUDE.md`).
-2. **Napędza TYLKO `*-domain` + `*-system`.** Żadnej infrastruktury, żadnego
+2. **Napędza TYLKO `*-domain` + `*-usecase`.** Żadnej infrastruktury, żadnego
    `*-application`, żadnego Kafki, żadnego JDBC. To jest twarde ograniczenie i to ono
    wymusiło cały refaktor opisany niżej.
 3. **ZERO słownictwa mechanizmu w specce.** Nie wolno użyć: `saga`, `orchestrator`,
@@ -106,7 +106,7 @@ niezależnie od zmian — patrz `../shared/todo.md`.
 
 `portal/account-closure-2/` + `portal/specs-2/` (2 pliki `.feature`, 16 scenariuszy, **0 upadków**).
 Moduł wszedł do reaktora `workspace-portal` jako ostatni, obok `portal-specs`, bez parenta.
-Zależy **wyłącznie** od `*-domain` (+ ich `test-jar`y z fejkami) i `*-system` — plus `purge-rule`
+Zależy **wyłącznie** od `*-domain` (+ ich `test-jar`y z fejkami) i `*-usecase` — plus `purge-rule`
 z `portal-libs` i `email-domain`/`user-id`/`password-domain` z kernela. Zero `*-application`,
 zero `offboarding`, zero `account-closure`, zero wire'u.
 
@@ -203,7 +203,7 @@ tego nie naprawia, tylko nazywa.
 
 ### PYTANIA OTWARTE (dla właściciela)
 
-- `collections-system` ma **zero testów** własnych (jedyny moduł `*-system` bez). `-2` wywołuje
+- `collections-usecase` (do 2026-12-05 `collections-system`) ma **zero testów** własnych (jedyny moduł `*-usecase` bez). `-2` wywołuje
   teraz wszystkie cztery jego use case'y, więc nie jest już niepokryty — ale pokrywa go SĄSIAD,
   z innego repozytorium. Dopisać mu własne u siebie, czy uznać to za wystarczające?
 - ~~Czy `-2` ma ruszać `offboarding`?~~ **NIE** — rozstrzygnięte 2026-10-02 przy budowie:

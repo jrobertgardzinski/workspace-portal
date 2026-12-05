@@ -1,12 +1,12 @@
 package com.jrobertgardzinski.portal.closure2.closure;
 
 import com.jrobertgardzinski.collections.domain.SavedItem;
-import com.jrobertgardzinski.collections.system.PurgeUserItems;
+import com.jrobertgardzinski.collections.usecase.PurgeUserItems;
 import com.jrobertgardzinski.comments.domain.Comment;
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.memes.domain.MemeMetadata;
-import com.jrobertgardzinski.memes.system.DeleteMeme;
+import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.portal.closure2.world.ClosureProtocol;
 import com.jrobertgardzinski.portal.closure2.world.ClosureProtocol.Outcome;
 import com.jrobertgardzinski.portal.closure2.world.ClosureProtocol.Report;

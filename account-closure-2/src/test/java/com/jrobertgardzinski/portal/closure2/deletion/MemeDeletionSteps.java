@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.portal.closure2.deletion;
 
-import com.jrobertgardzinski.memes.system.DeleteMeme;
+import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.portal.closure2.world.CommentAnnouncements;
 import com.jrobertgardzinski.portal.closure2.world.ContentIds;
 import com.jrobertgardzinski.portal.closure2.world.Portal;

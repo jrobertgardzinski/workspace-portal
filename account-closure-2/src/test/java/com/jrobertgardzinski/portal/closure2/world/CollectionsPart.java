@@ -2,10 +2,10 @@ package com.jrobertgardzinski.portal.closure2.world;
 
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.ItemRef;
-import com.jrobertgardzinski.collections.system.MarkUserItemsForErasure;
-import com.jrobertgardzinski.collections.system.PurgeDeletedItem;
-import com.jrobertgardzinski.collections.system.PurgeUserItems;
-import com.jrobertgardzinski.collections.system.RestoreUserItems;
+import com.jrobertgardzinski.collections.usecase.MarkUserItemsForErasure;
+import com.jrobertgardzinski.collections.usecase.PurgeDeletedItem;
+import com.jrobertgardzinski.collections.usecase.PurgeUserItems;
+import com.jrobertgardzinski.collections.usecase.RestoreUserItems;
 import com.jrobertgardzinski.identity.UserId;
 
 import java.time.Clock;
@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * The saved references: collections-domain's own fake of its ports, and the four
- * collections-system use cases.
+ * collections-usecase use cases.
  *
  * <p>This part is in the chain TWICE, for two unrelated reasons, and the feature file keeps the two
  * apart on purpose. Its own share of a closure is {@link PurgeUserItems}: the leaver's rows, found
