@@ -60,7 +60,7 @@
         <cucumber.version>7.34.8</cucumber.version>
         <pact.version>4.7.7</pact.version>
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
-        <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <!-- only comments-infrastructure may depend on a framework; it sets this to true -->
         <framework.allowed>false</framework.allowed>
     </properties>
