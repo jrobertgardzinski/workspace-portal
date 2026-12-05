@@ -26,6 +26,8 @@
         <cucumber.version>7.34.8</cucumber.version>
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <!-- only memes-infrastructure may depend on a framework; it sets this to true -->
+        <framework.allowed>false</framework.allowed>
     </properties>
 
     <modules>
@@ -34,6 +36,7 @@
         <module>memes-image</module>
         <module>memes-tags</module>
         <module>memes-usecase</module>
+        <module>memes-orchestration</module>
         <module>memes-application</module>
         <module>memes_account-closure</module>
         <module>memes-ui</module>
@@ -82,6 +85,16 @@
             <dependency>
                 <groupId>com.jrobertgardzinski</groupId>
                 <artifactId>memes-image</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>memes-usecase</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jrobertgardzinski</groupId>
+                <artifactId>memes-orchestration</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -213,5 +226,35 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+        <plugins>
+            <plugin>
+                <!-- the framework lives in infrastructure and nowhere below it (shared todo.md,
+                     section 7): domain, config, usecase, orchestration and application are plain
+                     Java, so a scenario can be run and tested without a container. Only the
+                     modules that ARE the boundary set framework.allowed. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.6.3</version>
+                <executions>
+                    <execution>
+                        <id>framework-stays-in-infrastructure</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <skip>${framework.allowed}</skip>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.micronaut*</exclude>
+                                        <exclude>org.springframework*</exclude>
+                                        <exclude>io.quarkus*</exclude>
+                                    </excludes>
+                                    <message>A framework below infrastructure: the layers under it stay plain Java.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>

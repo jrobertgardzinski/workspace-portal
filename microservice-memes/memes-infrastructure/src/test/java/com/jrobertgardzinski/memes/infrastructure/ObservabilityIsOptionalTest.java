@@ -4,7 +4,9 @@ import java.util.Optional;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.memes.domain.MemeErasure;
 import com.jrobertgardzinski.observation.Observations;
-import com.jrobertgardzinski.memes.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.memes.orchestration.WatchErasureBacklog;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.Transactions;
 import com.jrobertgardzinski.memes.config.ErasureTolerance;
 import com.jrobertgardzinski.memes.domain.MemeMetadata;
 import com.jrobertgardzinski.memes.domain.MemeStatus;
@@ -38,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>Honest about its own reach: Micrometer is on this module's classpath whatever this test says,
  * because the adapter lives here. What is pinned is the direction of the dependency — domain,
- * config and application know about facts, and only infrastructure knows what a metric is. When the
+ * config, use cases, scenarios and application know about facts, and only infrastructure knows what a metric is. When the
  * adapter moves to a module of its own, this test is the thing that will already be true.
  */
 @Epic("Architecture")
@@ -51,7 +53,22 @@ class ObservabilityIsOptionalTest {
     private static final List<Path> ABOVE_INFRASTRUCTURE = List.of(
             Path.of("../memes-domain/src/main/java"),
             Path.of("../memes-config/src/main/java"),
+            Path.of("../memes-usecase/src/main/java"),
+            Path.of("../memes-orchestration/src/main/java"),
             Path.of("../memes-application/src/main/java"));
+
+    /** No transaction engine at all: the work below is a read with nothing to commit. */
+    private static final Transactions NO_DATABASE = new Transactions() {
+        @Override
+        public <T> T inTransaction(java.util.function.Supplier<T> work) {
+            return work.get();
+        }
+
+        @Override
+        public <T> T inReadOnlyTransaction(java.util.function.Supplier<T> work) {
+            return work.get();
+        }
+    };
 
     /**
      * Vendor words, not concepts. {@code observ} is deliberately absent: {@code Observation} and
@@ -87,9 +104,10 @@ class ObservabilityIsOptionalTest {
                 new MemeMetadata("m1", Optional.of(SOMEBODY), "png", MemeStatus.PENDING_ERASURE, markedAt)));
         Observations<Observation> silence = observation -> { };
 
-        Observation.ErasureBacklog said = new WatchErasureBacklog(backlog,
-                new ErasureTolerance(Duration.ofMinutes(30)), silence,
-                Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)).execute();
+        Observation.ErasureBacklog said = new OrchestrationRunner(NO_DATABASE).run(
+                new WatchErasureBacklog(backlog, new ErasureTolerance(Duration.ofMinutes(30)), silence,
+                        Clock.fixed(markedAt.plus(Duration.ofHours(2)), ZoneOffset.UTC)),
+                new WatchErasureBacklog.Input());
 
         // the obligation is still counted and still answered to the caller; the only thing missing
         // is somebody to tell — which is what "no watcher" means and all it may mean

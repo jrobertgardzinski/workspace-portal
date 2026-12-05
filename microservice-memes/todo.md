@@ -207,8 +207,28 @@ piksel: skaler interpoluje) i asercje `getRGB >>> 24 == 0` po skalowaniu na ści
 `MemeControllerTest` pinuje cały łańcuch (upload → magazyn → serwowanie). Sprawdzone też na żywym
 stacku: 1600×1200 RGBA wgrane przez API wraca jako 1024×768 colourType=6 z przezroczystą ćwiartką.
 
-## Otwarte
-- **Kompensacja sagi offboardingu (ADR 0007) — WDROŻONE 2026-08-08.** Komenda czyszczenia
+## Warstwa orchestration (2026-12-05)
+`memes-orchestration` ze scenariuszami, każdy z rodzajem transakcji, który obiecuje; runner
+(`OrchestrationRunner` na `SpringTransactions`) je otwiera, `memes-application` to cienki most,
+framework tylko w `memes-infrastructure` (Enforcer `framework-stays-in-infrastructure`).
+- Zapisy `AllOrNothing`: `CastVote`, `FlagMeme`, `TagMeme`, `TakeMemeDown`, `SetPurgePolicy`,
+  `ClearPurgePolicy` — każdy przechodzi `AllOrNothingContract` na jednej bazie w pamięci
+  (`MemesWorld`). Odczyty `ReadOnly` (8, w tym `WatchErasureBacklog`) — `ReadOnlyScenariosTest`
+  pokazuje, że żaden nie pisze. `PublishMeme`, `ServeMeme`, `MakeThumbnail` — `StepByStep`.
+- Przy okazji domknięte: **usuwanie mema sprawdzało uprawnienie w jednym wywołaniu, a kasowało
+  w drugim** — `TakeMemeDown` robi oba w jednej transakcji; ściana czyta stronę i flagi NSFW z
+  jednego snapshotu; dekorator `TransactionalDeleteMeme` zniknął (transakcję daje scenariusz).
+- **Otwarte, na fazę transakcji:** `PublishMeme` — proces, który umrze między commitem claimu
+  a commitem zapisu, zostawia claim bez mema i nic go nie sprząta (każdy kolejny upload tego
+  obrazka dostaje id mema, którego nie ma). Tak było i przed nazwaniem kroków. Kandydaci: jedna
+  transakcja na claim+save (kosztem trzymania unikalnego klucza przez PUT do S3) albo sweep
+  claimów bez wiersza starszych niż okno uploadu.
+- **Otwarte, krok przekrojowy:** uczestnik sagi (`PurgeCommandsListener` z własnym
+  `TransactionTemplate`, `TransactionalPurgeUserContent`, `memes_account-closure` na
+  `UnitOfWork`) jeszcze nie idzie przez runner — przejdzie razem z comments/collections i
+  usunięciem `unit-of-work` z kernela.
+
+ (ADR 0007) — WDROŻONE 2026-08-08.** Komenda czyszczenia
   **oznacza** treści (`PENDING_ERASURE` + `markedForErasureAt`), kasuje dopiero
   `ERASE_USER_CONTENT`, a `RESTORE_USER_CONTENT` cofa oznaczenie. Filtr `ACTIVE` jest w jednym
   miejscu — w widoku bazodanowym — a strażnik źródeł wywala build, gdy jakikolwiek SQL poza

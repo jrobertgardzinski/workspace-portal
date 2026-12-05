@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
-import com.jrobertgardzinski.memes.application.TagMeme;
-import com.jrobertgardzinski.memes.domain.TagRepository;
+import com.jrobertgardzinski.memes.application.TagService;
+import com.jrobertgardzinski.memes.orchestration.TagMeme;
 import com.jrobertgardzinski.memes.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,12 +25,10 @@ class TagController {
 
     record TagsRequest(List<String> tags) {}
 
-    private final TagMeme tagMeme;
-    private final TagRepository tagRepository;
+    private final TagService tagging;
 
-    TagController(TagMeme tagMeme, TagRepository tagRepository) {
-        this.tagMeme = tagMeme;
-        this.tagRepository = tagRepository;
+    TagController(TagService tagging) {
+        this.tagging = tagging;
     }
 
     @PostMapping
@@ -41,25 +39,22 @@ class TagController {
         if (request.tags() == null) {
             return ResponseEntity.badRequest().body(Map.of("status", "TAGS_REQUIRED"));
         }
-        TagMeme.Result result;
-        try {
-            result = tagMeme.execute(memeId, caller, request.tags());
-        } catch (IllegalArgumentException illegalTag) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("status", "INVALID_TAG", "detail", illegalTag.getMessage()));
-        }
-        return switch (result.status()) {
-            case TAGGED -> ResponseEntity.ok(Map.of("tags",
-                    result.tags().stream().map(Tag::value).sorted().toList()));
-            case NO_SUCH_MEME -> ResponseEntity.notFound().build();
-            case NOT_THE_AUTHOR -> ResponseEntity.status(403).body(Map.of("status", "NOT_THE_AUTHOR",
+        return switch (tagging.tag(memeId, caller, request.tags())) {
+            case TagMeme.Result.Tagged tagged -> ResponseEntity.ok(Map.of("tags",
+                    tagged.tags().stream().map(Tag::value).sorted().toList()));
+            case TagMeme.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+            case TagMeme.Result.NotTheAuthor notTheAuthor -> ResponseEntity.status(403).body(Map.of(
+                    "status", "NOT_THE_AUTHOR",
                     "detail", "the uploader curates the tags of their own meme"));
-            case TOO_MANY_TAGS -> ResponseEntity.badRequest().body(Map.of("status", "TOO_MANY_TAGS"));
+            case TagMeme.Result.TooManyTags tooMany ->
+                    ResponseEntity.badRequest().body(Map.of("status", "TOO_MANY_TAGS"));
+            case TagMeme.Result.InvalidTag invalid -> ResponseEntity.badRequest()
+                    .body(Map.of("status", "INVALID_TAG", "detail", invalid.why()));
         };
     }
 
     @GetMapping
     List<String> tags(@PathVariable("memeId") String memeId) {
-        return tagRepository.tagsOf(memeId).stream().map(Tag::value).sorted().toList();
+        return tagging.tags(memeId).tags().stream().map(Tag::value).sorted().toList();
     }
 }

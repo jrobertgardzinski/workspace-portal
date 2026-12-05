@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.memes.usecase.DeleteMeme;
+import com.jrobertgardzinski.memes.application.GalleryService;
 import com.jrobertgardzinski.memes.domain.Meme;
 import com.jrobertgardzinski.memes.domain.MemeRepository;
 import com.jrobertgardzinski.memes.domain.TagRepository;
@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 
 /**
- * Pins the transactional seam ({@link TransactionalDeleteMeme}): a teardown consists of four DB
+ * Pins the transactional seam (the {@code TakeMemeDown} scenario, all or nothing, run by the
+ * service's runner on Spring's transaction manager): a teardown consists of four DB
  * steps (votes, content-index claim, tags, the row) — when a late step dies, the earlier ones must
  * roll back, or the gallery serves a meme whose tags and votes have silently vanished.
  */
@@ -35,7 +36,7 @@ class DeleteMemeTransactionTest {
     private static final UserId SOMEBODY = UserId.random();
 
     @Autowired
-    DeleteMeme deleteMeme;
+    GalleryService gallery;
 
     @Autowired
     TagRepository tags;
@@ -52,7 +53,7 @@ class DeleteMemeTransactionTest {
         // happen, the meme would survive the failed delete stripped of its tags
         doThrow(new IllegalStateException("db died mid-teardown")).when(memes).deleteById("half-dead");
 
-        assertThrows(IllegalStateException.class, () -> deleteMeme.execute("half-dead"));
+        assertThrows(IllegalStateException.class, () -> gallery.takeDown("half-dead", SOMEBODY, false));
 
         assertEquals(Set.of(Tag.of("pinned")), tags.tagsOf("half-dead"),
                 "the earlier steps of the teardown must have rolled back");

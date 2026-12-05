@@ -72,13 +72,32 @@ class StuckErasureWatchTest {
     private final MutableBacklog backlog = new MutableBacklog();
 
     private StuckErasureWatch watchingAt(Instant now) {
-        // the real chain, not a stand-in: the use case decides, the adapter names the gauge, and
+        // the real chain, not a stand-in: the scenario decides, the adapter names the gauge, and
         // this class only runs them on a schedule. Assembled here because that is what a
         // composition root does, and the assertions below are about the three working together
-        return new StuckErasureWatch(new com.jrobertgardzinski.memes.usecase.WatchErasureBacklog(
-                backlog, new com.jrobertgardzinski.memes.config.ErasureTolerance(Duration.ofMinutes(30)),
-                new MicrometerObservations(meters), Clock.fixed(now, ZoneOffset.UTC)));
+        return new StuckErasureWatch(new com.jrobertgardzinski.memes.application.ErasureBacklogService(
+                new com.jrobertgardzinski.orchestration.OrchestrationRunner(NO_DATABASE),
+                new com.jrobertgardzinski.memes.orchestration.WatchErasureBacklog(backlog,
+                        new com.jrobertgardzinski.memes.config.ErasureTolerance(Duration.ofMinutes(30)),
+                        new MicrometerObservations(meters), Clock.fixed(now, ZoneOffset.UTC))));
     }
+
+    /**
+     * The scenario reads in a transaction of its own; this test is about the gauge and the log, so
+     * its engine opens none and simply runs the work.
+     */
+    private static final com.jrobertgardzinski.orchestration.Transactions NO_DATABASE =
+            new com.jrobertgardzinski.orchestration.Transactions() {
+                @Override
+                public <T> T inTransaction(java.util.function.Supplier<T> work) {
+                    return work.get();
+                }
+
+                @Override
+                public <T> T inReadOnlyTransaction(java.util.function.Supplier<T> work) {
+                    return work.get();
+                }
+            };
 
     private double gauge() {
         return meters.find("memes.erasure.backlog").gauge() == null ? -1

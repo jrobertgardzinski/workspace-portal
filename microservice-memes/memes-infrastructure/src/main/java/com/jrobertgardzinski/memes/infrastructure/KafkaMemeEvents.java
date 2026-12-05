@@ -24,8 +24,9 @@ import java.util.Map;
  * <p>What {@link SpringOutbox#announce} does with the event built below, in one call:
  * <ul>
  *   <li>writes the row in the SAME transaction as the delete/purge announcing it (the use cases
- *       announce from inside their transactional decorators, {@link TransactionalDeleteMeme} and
- *       {@link TransactionalPurgeUserContent}), so a rollback discards the announcement with the
+ *       announce from inside the transaction around them: the {@code TakeMemeDown} scenario's,
+ *       which the runner opens, and {@link TransactionalPurgeUserContent}), so a rollback
+ *       discards the announcement with the
  *       teardown — no row, no event;</li>
  *   <li>parks the FIRST delivery attempt on the commit, and makes it without waiting for the
  *       broker's acknowledgement — the mark rides the confirmation callback instead. A crash

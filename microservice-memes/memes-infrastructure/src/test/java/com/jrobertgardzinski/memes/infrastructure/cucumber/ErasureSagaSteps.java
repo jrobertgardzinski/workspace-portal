@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.memes.infrastructure.cucumber;
 
 import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
-import com.jrobertgardzinski.memes.application.ObjectStore;
+import com.jrobertgardzinski.memes.usecase.ObjectStore;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.memes.infrastructure.TestAuthConfig;

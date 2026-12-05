@@ -8,8 +8,9 @@ MFA/step-up/recovery w galerii (`90baddb`…`c18bb3d`). Zadanie M0 sprząta ten 
 ## Zasady pracy w tym repo
 
 - **Moduły**: `memes-domain` (czysta domena), `memes-config` (stroiki framework-free:
-  `RateLimit`, `PurgeRule`, `TagLimits`), `memes-image` (optymalizacja), `memes-application`
-  (use case'y + porty, np. `ObjectStore`, `ContentFlags`), `memes-infrastructure`
+  `RateLimit`, `PurgeRule`, `TagLimits`), `memes-image` (optymalizacja), `memes-usecase`
+  (kroki + porty, np. `ObjectStore`, `ContentFlags`), `memes-orchestration` (scenariusze z
+  rodzajem transakcji), `memes-application` (cienki most do runnera), `memes-infrastructure`
   (Spring Boot: REST/JDBC/Kafka/beany), `memes-ui` (React+TS+MUI, Vite przez
   frontend-maven-plugin, dist w jarze).
 - **Testy**: unit per moduł; MockMvc + cucumber (`memes-infrastructure/src/test/resources/

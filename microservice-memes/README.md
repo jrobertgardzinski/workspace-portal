@@ -67,15 +67,25 @@ and Quarkus (`microservice-email`, BCE).
   browser-friendly PNG (which also drops EXIF), bounded by the configured limits. Pure JDK
   (`java.desktop`).
 - **memes-tags** — the `Tag` value object (normalisation and validation). Pure Java.
-- **memes-application** — the use cases that put content UP and read it back (`PublishMeme`,
-  `ServeMeme`, `MakeThumbnail`, `ViewMeme`, `ListMemes`, `SearchMemesByTag`, `TagMeme`,
-  `FlagMeme`, `CastVote`, `ShowMemeVote`, `ShowMemeScores`, `RankMemes`) + three technical ports
-  (`ObjectStore`, `ImageEncoder`, `ContentFlags`). No framework.
-- **memes-usecase** — the use cases that take content DOWN, below the ones that put it up and
-  reachable without them: `DeleteMeme`, and the account-closure trio
-  `MarkUserContentForErasure` / `PurgeUserContent` / `RestoreUserContent`, plus
-  `WatchErasureBacklog`. No framework — so a spec can drive the deletion semantics on domain +
-  system alone, with no transport and no decision about monolith versus services.
+- **memes-usecase** — the steps scenarios are made of, and the ports beside them that no
+  domain object needs: `DeleteMeme` (one meme's teardown) and the account-closure trio
+  `MarkUserContentForErasure` / `PurgeUserContent` / `RestoreUserContent`, plus three technical
+  ports (`ObjectStore`, `ImageEncoder`, `ContentFlags`). No framework — so a spec can drive the
+  deletion semantics on domain + usecase alone, with no transport and no decision about monolith
+  versus services.
+- **memes-orchestration** — the scenarios: what one request does from its first read to its
+  last write, and the transaction promise it keeps. Writes are `AllOrNothing` (`CastVote`,
+  `FlagMeme`, `TagMeme`, `TakeMemeDown`, `SetPurgePolicy`, `ClearPurgePolicy`); reads are
+  `ReadOnly` (`ShowGallery`, `ViewMeme`, `ShowMemeVote`, `ShowMemeScores`, `RankMemes`,
+  `ShowMemeTags`, `ShowPurgePolicy`, `WatchErasureBacklog`); the three that touch the blob store
+  are `StepByStep` (`PublishMeme`, `ServeMeme`, `MakeThumbnail`), each step a transaction of its
+  own. Every scenario takes a nested `Input` (raw words read through `Supplier`s, so a word that
+  does not construct is refused by name) and answers a named `Result`. The shared runner opens
+  the transactions; `ScenarioRulesTest` holds the layer's rules and every write passes the
+  `AllOrNothingContract`. No framework.
+- **memes-application** — the bridge: `GalleryService`, `VoteService`, `TagService`,
+  `PurgePolicyService`, `ErasureBacklogService` take words from the boundary and hand a scenario
+  to the runner. No framework.
 - **memes_account-closure** — this service's side of ONE cross-service process: what happens to a
   person's memes when their account closes. The three commands (mark, erase, restore), which one
   is reversible, which rule applies and what gets confirmed — with no Kafka, no database and no
@@ -87,8 +97,11 @@ and Quarkus (`microservice-email`, BCE).
 - **memes-ui** — the gallery UI: React + TypeScript + Material UI, built by Vite through
   frontend-maven-plugin (own pinned Node) and packed as `META-INF/resources`, so the service jar
   serves it at `/`. UI development: `cd memes-ui && npm run dev` (proxies `/memes` to :8083).
-- **memes-infrastructure** — the Spring Boot app: web boundaries (`MemeController`,
-  `VoteController`, `TagController`, `AdminController`), the sign-in gate (`RequireSignInFilter`
+- **memes-infrastructure** — the Spring Boot app, and the only module a framework may reach
+  (the Enforcer rule `framework-stays-in-infrastructure` fails the build otherwise): the runner on
+  Spring's transaction manager (`SpringTransactions`, every run timed as `orchestration.runs`),
+  web boundaries (`MemeController`, `VoteController`, `TagController`, `AdminController`) that
+  only translate HTTP to the bridges and back, the sign-in gate (`RequireSignInFilter`
   + `HttpSecurityAuthenticationGate`, which confirms bearer tokens against
   `microservice-security`'s `GET /me`), the JDBC adapters and the three blob stores. The Cucumber
   runner drives the top-level `specs/` features here; results feed Allure.

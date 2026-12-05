@@ -1,15 +1,17 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
-import com.jrobertgardzinski.memes.usecase.WatchErasureBacklog;
+import com.jrobertgardzinski.memes.application.ErasureBacklogService;
 import com.jrobertgardzinski.memes.domain.Observation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.TransactionException;
 import org.springframework.stereotype.Component;
 
 /**
- * The clock behind {@link WatchErasureBacklog}, and nothing else.
+ * The clock behind {@code WatchErasureBacklog}, and nothing else: it hands the scenario to the
+ * runner through {@link ErasureBacklogService}.
  *
  * <p>What it used to be: the query, the threshold, the decision and the gauge in one class in
  * infrastructure. What is left here is what genuinely belongs to a framework — a schedule, and the
@@ -24,9 +26,9 @@ class StuckErasureWatch {
 
     private static final Logger LOG = LoggerFactory.getLogger(StuckErasureWatch.class);
 
-    private final WatchErasureBacklog watchBacklog;
+    private final ErasureBacklogService watchBacklog;
 
-    StuckErasureWatch(WatchErasureBacklog watchBacklog) {
+    StuckErasureWatch(ErasureBacklogService watchBacklog) {
         this.watchBacklog = watchBacklog;
     }
 
@@ -34,8 +36,10 @@ class StuckErasureWatch {
     void watch() {
         Observation.ErasureBacklog backlog;
         try {
-            backlog = watchBacklog.execute();
-        } catch (DataAccessException unreadable) {
+            backlog = watchBacklog.watch();
+        } catch (DataAccessException | TransactionException unreadable) {
+            // TransactionException too: the scenario reads in a transaction of its own now, and a
+            // database that cannot even open one says so in the transaction manager's vocabulary
             // the same judgement as PendingBlobDeleteSweep's: a register we cannot read is loud,
             // never fatal. Nothing is stated, so the gauge keeps its last value — reporting zero
             // would turn a failed read into "the backlog is clear"

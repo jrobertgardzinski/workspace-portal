@@ -1,8 +1,12 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
-import com.jrobertgardzinski.memes.application.ListMemes;
-import com.jrobertgardzinski.memes.application.MakeThumbnail;
-import com.jrobertgardzinski.memes.application.PublishMeme;
+import com.jrobertgardzinski.memes.application.GalleryService;
+import com.jrobertgardzinski.memes.orchestration.FlagMeme;
+import com.jrobertgardzinski.memes.orchestration.MakeThumbnail;
+import com.jrobertgardzinski.memes.orchestration.ServeMeme;
+import com.jrobertgardzinski.memes.orchestration.ShowGallery;
+import com.jrobertgardzinski.memes.orchestration.TakeMemeDown;
+import com.jrobertgardzinski.memes.orchestration.ViewMeme;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,39 +43,16 @@ class MemeController {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PAGE_SIZE = 50;
 
-    private final PublishMeme publishMeme;
-    private final MakeThumbnail makeThumbnail;
-    private final ListMemes listMemes;
-    private final com.jrobertgardzinski.memes.application.SearchMemesByTag searchMemesByTag;
-    private final com.jrobertgardzinski.memes.application.ServeMeme serveMeme;
-    private final com.jrobertgardzinski.memes.application.ViewMeme viewMeme;
-    private final com.jrobertgardzinski.memes.usecase.DeleteMeme deleteMeme;
-    private final com.jrobertgardzinski.memes.application.FlagMeme flagMeme;
-    private final com.jrobertgardzinski.memes.application.ContentFlags contentFlags;
+    private final GalleryService gallery;
     private final com.jrobertgardzinski.memes.config.RateLimit uploadRate;
     private final UploadAdmission uploadAdmission;
     private final com.jrobertgardzinski.authors.AuthorDirectory authors;
 
-    MemeController(PublishMeme publishMeme, MakeThumbnail makeThumbnail,
-                   ListMemes listMemes,
-                   com.jrobertgardzinski.memes.application.SearchMemesByTag searchMemesByTag,
-                   com.jrobertgardzinski.memes.application.ServeMeme serveMeme,
-                   com.jrobertgardzinski.memes.application.ViewMeme viewMeme,
-                   com.jrobertgardzinski.memes.usecase.DeleteMeme deleteMeme,
-                   com.jrobertgardzinski.memes.application.FlagMeme flagMeme,
-                   com.jrobertgardzinski.memes.application.ContentFlags contentFlags,
+    MemeController(GalleryService gallery,
                    com.jrobertgardzinski.memes.config.RateLimit uploadRate,
                    UploadAdmission uploadAdmission,
                    com.jrobertgardzinski.authors.AuthorDirectory authors) {
-        this.publishMeme = publishMeme;
-        this.makeThumbnail = makeThumbnail;
-        this.listMemes = listMemes;
-        this.searchMemesByTag = searchMemesByTag;
-        this.serveMeme = serveMeme;
-        this.viewMeme = viewMeme;
-        this.deleteMeme = deleteMeme;
-        this.flagMeme = flagMeme;
-        this.contentFlags = contentFlags;
+        this.gallery = gallery;
         this.uploadRate = uploadRate;
         this.uploadAdmission = uploadAdmission;
         this.authors = authors;
@@ -92,7 +73,7 @@ class MemeController {
         // duration; releasing before that would bound nothing.
         String id = uploadAdmission.admit(() -> {
             try {
-                return publishMeme.execute(file.getBytes(), uploaderId);
+                return gallery.publish(file.getBytes(), uploaderId).memeId();
             } catch (IOException unreadableUpload) {
                 throw new UncheckedIOException(unreadableUpload);
             }
@@ -109,18 +90,12 @@ class MemeController {
         // and a NEGATIVE offset reaches the database as a broken statement (a bare 500) instead
         // of the empty page an out-of-range page honestly is
         long offset = (long) Math.max(0, page) * limit;
-        java.util.Set<String> nsfw = contentFlags.nsfwIds();
-        if (tag == null || tag.isBlank()) {
-            return ResponseEntity.ok(listMemes.execute(offset, limit).stream()
-                    .map(id -> Map.of("id", id, "nsfw", nsfw.contains(id))).toList());
-        }
-        try {
-            return ResponseEntity.ok(searchMemesByTag
-                    .execute(com.jrobertgardzinski.memes.tags.Tag.of(tag), offset, limit)
-                    .stream().map(id -> Map.of("id", id, "nsfw", nsfw.contains(id))).toList());
-        } catch (IllegalArgumentException illegalTag) {
-            return ResponseEntity.badRequest().body(Map.of("status", "INVALID_TAG"));
-        }
+        return switch (gallery.gallery(tag, offset, limit)) {
+            case ShowGallery.Result.Page shown -> ResponseEntity.ok(shown.tiles().stream()
+                    .map(tile -> Map.of("id", tile.memeId(), "nsfw", tile.nsfw())).toList());
+            case ShowGallery.Result.InvalidTag invalid ->
+                    ResponseEntity.badRequest().body(Map.of("status", "INVALID_TAG"));
+        };
     }
 
     @GetMapping("/{id}")
@@ -128,7 +103,7 @@ class MemeController {
                                 @org.springframework.web.bind.annotation.RequestHeader(
                                         name = "Accept", required = false) String accept) {
         boolean wantsWebp = accept != null && accept.contains("image/webp");
-        return serveMeme.execute(id, wantsWebp)
+        return served(gallery.picture(id, wantsWebp))
                 .map(image -> ResponseEntity.ok()
                         .header("Content-Type", image.contentType())
                         .header("Vary", "Accept")
@@ -178,7 +153,7 @@ class MemeController {
     ResponseEntity<byte[]> thumbnail(@PathVariable("id") String id,
                                      @RequestParam(name = "wall", required = false) String wall) {
         boolean mustAsk = FAVOURITES_WALL.equals(wall);
-        return makeThumbnail.execute(id)
+        return thumbnailOf(gallery.thumbnail(id))
                 .map(bytes -> ResponseEntity.ok()
                         .contentType(MediaType.IMAGE_PNG)
                         // a thumbnail is immutable per id (ids never return to circulation), so
@@ -242,15 +217,16 @@ class MemeController {
                                              @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_USER_ID,
                                                      required = false)
                                              com.jrobertgardzinski.identity.UserId viewerId) {
-        return viewMeme.execute(id)
-                .map(meme -> ResponseEntity.ok(Map.<String, Object>of(
-                        "id", meme.id(),
-                        "author", nameOf(meme),
-                        // the full author never leaves the service, so the UI cannot compare it
-                        // against the signed-in user any more — "own" carries that answer instead
-                        "own", viewerId != null && meme.isOwnedBy(viewerId),
-                        "nsfw", contentFlags.isNsfw(id))))
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        return switch (gallery.view(id, Optional.ofNullable(viewerId))) {
+            case ViewMeme.Result.Seen seen -> ResponseEntity.ok(Map.<String, Object>of(
+                    "id", seen.meme().id(),
+                    "author", nameOf(seen.meme()),
+                    // the full author never leaves the service, so the UI cannot compare it
+                    // against the signed-in user any more — "own" carries that answer instead
+                    "own", seen.own(),
+                    "nsfw", seen.nsfw()));
+            case ViewMeme.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+        };
     }
 
     /** The name security shows for the author's id; a row without one, or with one security no longer knows, is a deleted account. */
@@ -284,7 +260,7 @@ class MemeController {
                     "detail", "expected {\"nsfw\": true|false}"));
         }
         boolean nsfw = stated;
-        return switch (flagMeme.execute(id, nsfw, moderator)) {
+        return switch (gallery.flag(id, nsfw, moderator)) {
             case FLAGGED -> ResponseEntity.ok(Map.of("id", id, "nsfw", nsfw));
             case NOT_A_MODERATOR -> ResponseEntity.status(403).body(Map.of("status", "NOT_A_MODERATOR"));
             case NO_SUCH_MEME -> ResponseEntity.notFound().build();
@@ -299,17 +275,27 @@ class MemeController {
                              @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_ROLES,
                                      required = false) java.util.Set<String> roles) {
         boolean moderator = roles != null && (roles.contains("MODERATOR") || roles.contains("ADMIN"));
-        var meme = viewMeme.execute(id);
-        if (meme.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-        boolean own = meme.get().isOwnedBy(callerId);
-        if (!moderator && !own) {
-            return ResponseEntity.status(403).body(Map.of("status", "NOT_YOURS",
+        return switch (gallery.takeDown(id, callerId, moderator)) {
+            case TakeMemeDown.Result.TakenDown takenDown ->
+                    ResponseEntity.ok(Map.of("status", "DELETED", "id", id, "by", takenDown.by().name()));
+            case TakeMemeDown.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+            case TakeMemeDown.Result.NotYours notYours -> ResponseEntity.status(403).body(Map.of(
+                    "status", "NOT_YOURS",
                     "detail", "only the author or a moderator can delete this meme"));
-        }
-        deleteMeme.execute(id);
-        return ResponseEntity.ok(Map.of("status", "DELETED", "id", id,
-                "by", moderator && !own ? "MODERATOR" : "AUTHOR"));
+        };
+    }
+
+    private static Optional<ServeMeme.Image> served(ServeMeme.Result result) {
+        return switch (result) {
+            case ServeMeme.Result.Served served -> Optional.of(served.image());
+            case ServeMeme.Result.NoPicture noPicture -> Optional.empty();
+        };
+    }
+
+    private static Optional<byte[]> thumbnailOf(MakeThumbnail.Result result) {
+        return switch (result) {
+            case MakeThumbnail.Result.Thumbnail thumbnail -> Optional.of(thumbnail.png());
+            case MakeThumbnail.Result.NoPicture noPicture -> Optional.empty();
+        };
     }
 }

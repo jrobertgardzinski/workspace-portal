@@ -7,7 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * Blob stores that live OUTSIDE the database (filesystem, S3) cannot join the DB transaction the
- * delete/purge seam opens ({@link TransactionalDeleteMeme}, {@link TransactionalPurgeUserContent}).
+ * delete/purge seam opens (the {@code TakeMemeDown} scenario's, {@link TransactionalPurgeUserContent}).
  * Deleting their object eagerly inside that transaction would be wrong in the rollback case: the
  * meme row comes back, its bytes do not. So a delete issued while a transaction is active is
  * parked and runs after the commit; a rollback simply drops it — the object stays with its row.

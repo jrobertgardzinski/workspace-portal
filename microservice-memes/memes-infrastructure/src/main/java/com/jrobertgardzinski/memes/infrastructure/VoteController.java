@@ -1,10 +1,9 @@
 package com.jrobertgardzinski.memes.infrastructure;
 
-import com.jrobertgardzinski.memes.application.CastVote;
-import com.jrobertgardzinski.memes.application.RankMemes;
-import com.jrobertgardzinski.memes.application.ShowMemeScores;
-import com.jrobertgardzinski.memes.application.ShowMemeVote;
-import com.jrobertgardzinski.voting.VoteDirection;
+import com.jrobertgardzinski.memes.application.VoteService;
+import com.jrobertgardzinski.memes.orchestration.CastVote;
+import com.jrobertgardzinski.memes.orchestration.RankMemes;
+import com.jrobertgardzinski.memes.orchestration.ShowMemeVote;
 import com.jrobertgardzinski.voting.VoteTally;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,17 +41,10 @@ class VoteController {
      */
     private static final int MAX_IDS = 100;
 
-    private final CastVote castVote;
-    private final ShowMemeVote showMemeVote;
-    private final RankMemes rankMemes;
-    private final ShowMemeScores showMemeScores;
+    private final VoteService votes;
 
-    VoteController(CastVote castVote, ShowMemeVote showMemeVote, RankMemes rankMemes,
-                   ShowMemeScores showMemeScores) {
-        this.castVote = castVote;
-        this.showMemeVote = showMemeVote;
-        this.rankMemes = rankMemes;
-        this.showMemeScores = showMemeScores;
+    VoteController(VoteService votes) {
+        this.votes = votes;
     }
 
     @PostMapping("/{memeId}/votes")
@@ -60,19 +52,23 @@ class VoteController {
                                  @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER_ID)
                                  com.jrobertgardzinski.identity.UserId voter,
                                  @RequestBody VoteRequest request) {
-        Optional<VoteDirection> direction = parseDirection(request);
-        if (direction.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "INVALID_DIRECTION"));
-        }
         // the ballot is keyed by the voter's id, in its wire form
-        return toResponse(castVote.execute(memeId, voter.toString(), direction.get()));
+        return switch (votes.vote(memeId, voter, request.direction())) {
+            case CastVote.Result.Tallied tallied -> toResponse(tallied.tally());
+            case CastVote.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+            case CastVote.Result.UnreadableDirection unreadable ->
+                    ResponseEntity.badRequest().body(Map.of("status", "INVALID_DIRECTION"));
+        };
     }
 
     @GetMapping("/{memeId}/votes")
     ResponseEntity<?> memeTally(@PathVariable("memeId") String memeId,
                                 @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_USER_ID, required = false)
                                 com.jrobertgardzinski.identity.UserId viewer) {
-        return toResponse(showMemeVote.execute(memeId, Optional.ofNullable(viewer).map(Object::toString)));
+        return switch (votes.tally(memeId, Optional.ofNullable(viewer))) {
+            case ShowMemeVote.Result.Tallied tallied -> toResponse(tallied.tally());
+            case ShowMemeVote.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
+        };
     }
 
     /**
@@ -83,7 +79,7 @@ class VoteController {
      */
     @GetMapping("/hot")
     List<Map<String, Object>> hot() {
-        return rankMemes.execute().stream()
+        return votes.hot().ranking().stream()
                 .map(ranked -> Map.<String, Object>of("memeId", ranked.memeId(), "score", ranked.score()))
                 .toList();
     }
@@ -106,26 +102,15 @@ class VoteController {
             return ResponseEntity.badRequest().body(Map.of("status", "TOO_MANY_IDS",
                     "detail", "ask about at most " + MAX_IDS + " memes per call"));
         }
-        return ResponseEntity.ok(showMemeScores.execute(asked).entrySet().stream()
+        return ResponseEntity.ok(votes.scores(asked).scores().entrySet().stream()
                 .map(scored -> Map.<String, Object>of("memeId", scored.getKey(), "score", scored.getValue()))
                 .toList());
     }
 
-    private static Optional<VoteDirection> parseDirection(VoteRequest request) {
-        try {
-            return Optional.of(VoteDirection.valueOf(String.valueOf(request.direction()).trim().toUpperCase()));
-        } catch (IllegalArgumentException invalid) {
-            return Optional.empty();
-        }
-    }
-
-    private static ResponseEntity<?> toResponse(Optional<VoteTally> tally) {
-        if (tally.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
+    private static ResponseEntity<?> toResponse(VoteTally tally) {
         Map<String, Object> body = new HashMap<>();
-        body.put("score", tally.get().score());
-        body.put("myVote", tally.get().voterChoice().map(Enum::name).orElse(null));
+        body.put("score", tally.score());
+        body.put("myVote", tally.voterChoice().map(Enum::name).orElse(null));
         return ResponseEntity.ok(body);
     }
 }
