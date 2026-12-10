@@ -28,7 +28,7 @@
 - Pierwszy wynik jest znany z góry i ma wyjść **czerwony**: dzisiejsza saga niszczy treść, zanim
   konto zniknie. Laboratorium ma to pokazać z ziarnem, a potem zbadać sagę w kolejności obietnicy.
 - Każdy etap ma kryterium i warunek „tu przerywamy”. Pilotaż nie wymaga żadnej zmiany w `shared`.
-- Do startu potrzebne są trzy decyzje z §9; każda ma rekomendację.
+- Przed startem: weryfikacja zarzutów w kodzie, potem trzy decyzje z §9 (każda ma rekomendację).
 
 ---
 
@@ -177,7 +177,9 @@ produkcji: wiadomości na jedno zamknięcie, porty i adaptery, tabele, zegary.
 
 Każdy etap zatwierdza właściciel. Zielony wynik nie jest kryterium żadnego z nich.
 
-**Etap 0 — decyzje.** Odpowiedzi na §9.1–3. Bez kodu.
+**Etap 0 — weryfikacja i decyzje.** Bez kodu. Najpierw zarzuty z przeglądu, na których stoi ten
+plan, są sprawdzane w kodzie przez niezależnych sceptyków (decyzja właściciela z 10.12; termin
+wyznacza on). Potem odpowiedzi na §9.1–3. Do tego czasu realizacja nie rusza.
 
 **Etap 1 — szkielet i projekt A.** Nowy moduł, reguła Enforcera, świat czterech części na
 `Estate`, `ContentPurge` jako jedna transakcja, prawa P1 i P2, awaria „konto odmawia”.
@@ -272,7 +274,7 @@ Ten plan nie rozstrzyga pytania o jawne rodzaje scenariuszy (`AllOrNothing`, `St
 
 ## 10. Pierwszy krok
 
-Jedno „tak” na §9.1–3, potem etap 1.
+Weryfikacja zarzutów w kodzie, na słowo właściciela. Potem jedno „tak” na §9.1–3 i etap 1.
 
 ## 11. Co zmieniła rewizja 2
 
