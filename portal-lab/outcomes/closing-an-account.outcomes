@@ -26,6 +26,22 @@
 # w jeden wiersz, a świadek pochodzi z pierwszej z nich. Pojedynczy układ ma obok
 # siebie rozkład: każda para klamer to jedna baza i części, które w niej leżą.
 
+# W skrócie: ✓ dotrzymuje, ✗ łamie, · nie dotyczy — w układach, w których projekt
+# da się wdrożyć (A tylko w jednym), przy obu kontraktach i w każdym ziarnie.
+
+        NONE  ACCOUNT_REFUSES  A_PART_IS_SILENT  MARK_UNSENT  CLOCKS_RACE
+A   P1  ✓     ✓                ✓                 ✓            ✓
+A   P2  ·     ✓                ·                 ·            ·
+A   P3  ✓     ✓                ✓                 ✓            ✓
+B   P1  ✗     ✗                ✓                 ✗            ✗
+B   P2  ·     ✗                ✗                 ✗            ✗
+B   P3  ✓     ✓                ✓                 ✓            ✓
+B′  P1  ✓     ✓                ✓                 ✓            ✓
+B′  P2  ·     ✓                ✓                 ✓            ✓
+B′  P3  ✓     ✓                ✓                 ✓            ✓
+
+# Szczegóły: gdzie, i pierwszy świadek złamania
+
 A   NONE              P1  1–14, oba kontrakty (z 15)                                  ODMOWA
 A   NONE              P1  15, oba kontrakty {identity, memes, comments, collections}  DOTRZYMUJE
 A   NONE              P2  1–14, oba kontrakty (z 15)                                  ODMOWA

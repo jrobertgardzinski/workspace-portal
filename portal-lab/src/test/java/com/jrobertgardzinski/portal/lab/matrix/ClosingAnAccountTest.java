@@ -35,7 +35,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * product is the outcomes file, kept under version control: a change in any verdict turns this test
  * red until the difference has been read and approved with {@code -Dlab.approve=true}.
  *
- * <p>A broken law names the run, the seed and the command that replays that one cell.
+ * <p>A broken law names the run, the seed and the command that replays that one cell. The file
+ * opens with a summary — one mark per design, law and run — and the rows with their witnesses
+ * follow. Cells are worked out in parallel, each in a world of its own, and read in a fixed order,
+ * so the file is the same on every machine and every run.
  */
 class ClosingAnAccountTest {
 
@@ -131,20 +134,41 @@ class ClosingAnAccountTest {
     }
 
     static String outcomes() {
+        // every cell is a world of its own, so they are worked out side by side and read in order
+        List<Cell> cells = new ArrayList<>();
+        for (Design design : DESIGNS) {
+            for (Run.Fault fault : Run.Fault.values()) {
+                for (World.Contract contract : World.Contract.values()) {
+                    for (int arrangement = 1; arrangement <= arrangements(design); arrangement++) {
+                        cells.add(new Cell(design, fault, contract, arrangement));
+                    }
+                }
+            }
+        }
+        Map<Cell, Verdicts> verdicts = new LinkedHashMap<>();
+        List<Verdicts> worked = cells.parallelStream().map(ClosingAnAccountTest::verdicts).toList();
+        for (int i = 0; i < cells.size(); i++) {
+            verdicts.put(cells.get(i), worked.get(i));
+        }
+
+        List<String[]> grid = new ArrayList<>();
         List<String[]> rows = new ArrayList<>();
         StringBuilder costs = new StringBuilder();
         for (Design design : DESIGNS) {
-            int arrangements = (int) Estate.everyArrangement(design.parts().toArray(String[]::new)).count();
+            int arrangements = arrangements(design);
             Cost cost = new Cost();
+            Map<Run.Fault, Map<Law, String>> marks = new EnumMap<>(Run.Fault.class);
             for (Run.Fault fault : Run.Fault.values()) {
                 // per law: the verdict with its cell taken out, and where it was given
                 Map<Law, Map<String, Map<World.Contract, List<Integer>>>> where = new EnumMap<>(Law.class);
                 Map<Law, Map<String, String>> first = new EnumMap<>(Law.class);
                 for (World.Contract contract : World.Contract.values()) {
                     for (int arrangement = 1; arrangement <= arrangements; arrangement++) {
-                        Map<Law, String> verdicts = cell(design, arrangement, contract, fault, cost);
+                        Verdicts cell = verdicts.get(new Cell(design, fault, contract, arrangement));
+                        cell.messages().forEach(cost.messages::accept);
+                        cost.topics.addAll(cell.topics());
                         for (Law law : Law.values()) {
-                            String verdict = verdicts.get(law);
+                            String verdict = cell.byLaw().get(law);
                             String same = verdict.replace(cellOf(design, arrangement), cellOf(design, 0));
                             where.computeIfAbsent(law, l -> new LinkedHashMap<>())
                                     .computeIfAbsent(same, v -> new EnumMap<>(World.Contract.class))
@@ -154,10 +178,19 @@ class ClosingAnAccountTest {
                     }
                 }
                 for (Law law : Law.values()) {
-                    where.get(law).forEach((same, cells) -> rows.add(new String[]{
-                            design.name(), fault.name(), law.name(), placesOf(design, cells, arrangements),
+                    where.get(law).forEach((same, places) -> rows.add(new String[]{
+                            design.name(), fault.name(), law.name(), placesOf(design, places, arrangements),
                             first.get(law).get(same)}));
+                    marks.computeIfAbsent(fault, f -> new EnumMap<>(Law.class))
+                            .put(law, markOf(where.get(law).keySet()));
                 }
+            }
+            for (Law law : Law.values()) {
+                List<String> row = new ArrayList<>(List.of(design.name(), law.name()));
+                for (Run.Fault fault : Run.Fault.values()) {
+                    row.add(marks.get(fault).get(law));
+                }
+                grid.add(row.toArray(String[]::new));
             }
             costs.append(design.name()).append(", ").append(design.parts().size()).append(" części, ")
                     .append(arrangements).append(" układów\n");
@@ -165,7 +198,41 @@ class ClosingAnAccountTest {
             costs.append("  tematy: ").append(String.join(", ", cost.topics)).append('\n');
             design.cost().forEach(line -> costs.append("  ").append(line).append('\n'));
         }
-        return header() + table(rows) + "\n# Koszt w ruchomych częściach produkcji\n\n" + costs;
+        List<String> faults = new ArrayList<>(List.of("", ""));
+        for (Run.Fault fault : Run.Fault.values()) {
+            faults.add(fault.name());
+        }
+        grid.addFirst(faults.toArray(String[]::new));
+        return header()
+                + "# W skrócie: ✓ dotrzymuje, ✗ łamie, · nie dotyczy — w układach, w których projekt\n"
+                + "# da się wdrożyć (A tylko w jednym), przy obu kontraktach i w każdym ziarnie.\n\n"
+                + table(grid, true)
+                + "\n# Szczegóły: gdzie, i pierwszy świadek złamania\n\n"
+                + table(rows, false)
+                + "\n# Koszt w ruchomych częściach produkcji\n\n" + costs;
+    }
+
+    /** One cell of the matrix: a design, a run, a broker contract and an arrangement of databases. */
+    private record Cell(Design design, Run.Fault fault, World.Contract contract, int arrangement) {
+    }
+
+    /** What a cell's seeds said, law by law, and what its runs cost when the account simply went. */
+    private record Verdicts(Map<Law, String> byLaw, List<Integer> messages, Set<String> topics) {
+    }
+
+    /** A law's mark in the summary: broken anywhere, kept wherever it was asked, or never asked. */
+    private static String markOf(Set<String> verdicts) {
+        if (verdicts.stream().anyMatch(verdict -> verdict.startsWith("ŁAMIE"))) {
+            return "✗";
+        }
+        if (verdicts.contains("DOTRZYMUJE")) {
+            return "✓";
+        }
+        return verdicts.contains("NIE DOTYCZY") ? "·" : "odmowa";
+    }
+
+    private static int arrangements(Design design) {
+        return (int) Estate.everyArrangement(design.parts().toArray(String[]::new)).count();
     }
 
     /** "1–52, oba kontrakty", or each contract with its own arrangements, plus the layout of a lone one. */
@@ -190,11 +257,6 @@ class ClosingAnAccountTest {
         final IntSummaryStatistics messages = new IntSummaryStatistics();
         final TreeSet<String> topics = new TreeSet<>();
 
-        void count(Run.Outcome outcome) {
-            messages.accept(outcome.observed().getLast().messages());
-            topics.addAll(outcome.topics());
-        }
-
         String messages() {
             if (messages.getCount() == 0) {
                 return "żaden przebieg nie doszedł do końca";
@@ -205,31 +267,36 @@ class ClosingAnAccountTest {
         }
     }
 
-    private static Map<Law, String> cell(Design design, int arrangement, World.Contract contract, Run.Fault fault,
-                                         Cost cost) {
+    private static Verdicts verdicts(Cell cell) {
+        Design design = cell.design();
         Map<Law, String> broken = new EnumMap<>(Law.class);
         Set<Law> checked = EnumSet.noneOf(Law.class);
+        List<Integer> messages = new ArrayList<>();
+        Set<String> topics = new TreeSet<>();
         boolean refused = false;
         for (long seed = 0; seed < SEEDS; seed++) {
-            Run.Outcome outcome = Run.of(arrangement(design, arrangement), contract, fault, seed, design.purge());
+            Run.Outcome outcome = Run.of(arrangement(design, cell.arrangement()), cell.contract(), cell.fault(), seed,
+                    design.purge());
             refused |= outcome.refusedByEstate();
             if (!outcome.refusedByEstate()) {
                 checked.addAll(outcome.checked());
             }
-            if (fault == Run.Fault.NONE && !outcome.refusedByEstate()) {
-                cost.count(outcome);
+            if (cell.fault() == Run.Fault.NONE && !outcome.refusedByEstate()) {
+                messages.add(outcome.observed().getLast().messages());
+                topics.addAll(outcome.topics());
             }
             for (Run.Broken law : outcome.broken()) {
                 broken.putIfAbsent(law.law(), "ŁAMIE — ziarno " + seed + ": " + law.sentence() + " ["
-                        + cellOf(design, arrangement) + contract.name() + "/" + fault.name() + "/" + seed + "]");
+                        + cellOf(design, cell.arrangement()) + cell.contract().name() + "/" + cell.fault().name()
+                        + "/" + seed + "]");
             }
         }
-        Map<Law, String> verdicts = new EnumMap<>(Law.class);
+        Map<Law, String> byLaw = new EnumMap<>(Law.class);
         for (Law law : Law.values()) {
-            verdicts.put(law, broken.getOrDefault(law,
+            byLaw.put(law, broken.getOrDefault(law,
                     refused ? "ODMOWA" : checked.contains(law) ? "DOTRZYMUJE" : "NIE DOTYCZY"));
         }
-        return verdicts;
+        return new Verdicts(byLaw, messages, topics);
     }
 
     private static String cellOf(Design design, int arrangement) {
@@ -289,20 +356,26 @@ class ClosingAnAccountTest {
         return header.toString();
     }
 
-    private static String table(List<String[]> rows) {
+    /** Columns padded to their widest cell; the last one ragged unless {@code everyColumn}. */
+    private static String table(List<String[]> rows, boolean everyColumn) {
         int columns = rows.getFirst().length;
+        int padded = everyColumn ? columns : columns - 1;
         int[] width = new int[columns];
         for (String[] row : rows) {
-            for (int c = 0; c < columns - 1; c++) {
+            for (int c = 0; c < padded; c++) {
                 width[c] = Math.max(width[c], row[c].length());
             }
         }
         StringBuilder table = new StringBuilder();
         for (String[] row : rows) {
-            for (int c = 0; c < columns - 1; c++) {
-                table.append(row[c]).append(" ".repeat(width[c] - row[c].length() + 2));
+            StringBuilder line = new StringBuilder();
+            for (int c = 0; c < columns; c++) {
+                line.append(row[c]);
+                if (c < padded) {
+                    line.append(" ".repeat(width[c] - row[c].length() + 2));
+                }
             }
-            table.append(row[columns - 1]).append('\n');
+            table.append(line.toString().stripTrailing()).append('\n');
         }
         return table.toString();
     }

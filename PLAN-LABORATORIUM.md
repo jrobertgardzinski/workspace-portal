@@ -519,6 +519,15 @@ Stan „niewysłane” i pojedyncza dostawa przez własny buforujący `Broker`. 
       się snapshot po każdej dostawie (31%), szukanie dostawy w `AnyBroker` (22%) i otwieranie
       transakcji w atrapach (19%). Dwa ostatnie są w `shared`.
     - Ziaren nie ciąłem bez decyzji właściciela; 15 s wymagałoby kilku ziaren albo mniej układów.
+    - Potem, bez cięcia dowodów: komórki macierzy liczą się równolegle (każda to osobny świat,
+      odczyt w stałej kolejności, plik wyników identyczny co do bajtu). Macierz 17–19 s, testy
+      laboratorium ok. 23 s według surefire, pętla z testem porównawczym 28 s ściany. Budżet 15 s
+      wciąż jest przekroczony, ale o połowę, nie sześciokrotnie.
+  - Do czytania: plik wyników otwiera siatka (projekt × prawo × przebieg: ✓, ✗, ·), a szczegóły
+    ze świadkami są niżej. `portal-lab/README.md` prowadzi po wyniku, prawach, projektach,
+    przebiegach i kodzie. Opisuje też zastrzeżenie, że `AnyBroker` dopuszcza duplikat po
+    późniejszych wiadomościach klucza, czego Kafka nie robi; część świadków B od tego zależy,
+    a werdykt B′ nie.
   - Rozmiar laboratorium: 3844 linie, 2798 bez komentarzy i pustych.
   - Zmiany poza laboratorium: brak.
   - Czego wynik nie pokazuje:
