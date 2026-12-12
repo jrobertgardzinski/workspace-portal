@@ -1,11 +1,15 @@
 package com.jrobertgardzinski.portal.lab.world;
 
+import com.jrobertgardzinski.closure.ClosureConfirmations;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.memes.domain.FakeMemeRepository;
 import com.jrobertgardzinski.memes.domain.FakePurgePolicyOverride;
 import com.jrobertgardzinski.memes.domain.FakeVoteRepository;
 import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
+import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
+import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.orchestration.test.Broker;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
@@ -16,25 +20,31 @@ import java.time.Clock;
 import java.util.Optional;
 
 /**
- * Memes' share of a closure: the rows, the ballots, and the use cases that hide and destroy a
- * leaver's memes. What memes announces (a meme is gone) goes into an outbox in memes' database.
+ * Memes' share of a closure: the rows, the ballots, the use cases that hide, destroy and restore a
+ * leaver's memes, and memes' own side of the saga. What memes says — a meme is gone, a share is
+ * hidden — goes into an outbox in memes' database.
  */
 public final class MemesPart {
 
+    private final FakeTransactions database;
     private final FakeMemeRepository rows;
     private final FakeVoteRepository votes;
+    private final InMemoryOutbox<Wire.Post> outbox;
     private final MarkUserContentForErasure hide;
     private final PurgeUserContent destroy;
+    private final RestoreUserContent restore;
 
-    MemesPart(FakeTransactions database, Clock clock, Broker<Message> broker) {
+    MemesPart(FakeTransactions database, Clock clock, Broker<Wire.Post> topics) {
+        this.database = database;
         this.rows = new FakeMemeRepository(database);
         this.votes = new FakeVoteRepository(database);
-        InMemoryOutbox<Message> outbox = new InMemoryOutbox<>(database, broker);
+        this.outbox = new InMemoryOutbox<>(database, topics);
         this.hide = new MarkUserContentForErasure(rows, clock);
         this.destroy = new PurgeUserContent(rows, rows, votes,
                 new TableContentIndex(database), new TableTags(database),
-                memeId -> outbox.append(new Message.MemeDeleted(memeId)),
+                memeId -> outbox.append(new Wire.Post(Wire.MEMES_EVENTS, memeId, new Message.MemeDeleted(memeId))),
                 new FakePurgePolicyOverride(database), new PurgeRule.Delete());
+        this.restore = new RestoreUserContent(rows);
     }
 
     /** Marks every meme of the leaver, so it leaves the gallery but not the database. */
@@ -47,6 +57,16 @@ public final class MemesPart {
         destroy.execute(leaver, Optional.of(new PurgeRule.Delete()));
     }
 
+    /**
+     * Memes' side of the saga, as deployed: each step in a transaction of memes' database, the
+     * confirmation of a hidden share written into the outbox inside the transaction that hid it.
+     */
+    public MemesClosureParticipant closureParticipant() {
+        ClosureConfirmations confirmations = (sagaId, leaver, reserved) -> outbox.append(new Wire.Post(
+                Wire.MEMES_EVENTS, sagaId, new Message.Confirmation(sagaId, leaver.toString(), reserved)));
+        return new MemesClosureParticipant(hide, restore, destroy, confirmations, Observations.silent(), database);
+    }
+
     void posted(String memeId, UserId author) {
         rows.posted(memeId, author);
     }
@@ -55,7 +75,7 @@ public final class MemesPart {
         votes.cast(memeId, voter.toString(), VoteDirection.UP);
     }
 
-    FakeMemeRepository rows() {
+    public FakeMemeRepository rows() {
         return rows;
     }
 

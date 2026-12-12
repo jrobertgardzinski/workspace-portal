@@ -8,6 +8,8 @@ package com.jrobertgardzinski.portal.lab.world;
 public final class Parts {
 
     public static final String IDENTITY = "identity";
+    /** Today's coordinator of the closure saga: design B's, and nobody else's. */
+    public static final String OFFBOARDING = "offboarding";
     public static final String MEMES = "memes";
     public static final String COMMENTS = "comments";
     public static final String COLLECTIONS = "collections";

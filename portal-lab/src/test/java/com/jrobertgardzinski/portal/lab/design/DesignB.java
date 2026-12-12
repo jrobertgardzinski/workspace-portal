@@ -1,0 +1,164 @@
+package com.jrobertgardzinski.portal.lab.design;
+
+import com.jrobertgardzinski.closure.ClosureCommand;
+import com.jrobertgardzinski.closure.ClosureInitiator;
+import com.jrobertgardzinski.closure.ClosureOutcome;
+import com.jrobertgardzinski.collections.closure.CollectionsClosureParticipant;
+import com.jrobertgardzinski.comments.closure.CommentsClosureParticipant;
+import com.jrobertgardzinski.email.domain.Email;
+import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
+import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
+import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
+import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
+import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
+import com.jrobertgardzinski.portal.lab.world.Message;
+import com.jrobertgardzinski.portal.lab.world.Parts;
+import com.jrobertgardzinski.portal.lab.world.Wire;
+import com.jrobertgardzinski.portal.lab.world.World;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.UnaryOperator;
+
+/**
+ * Design B, today's saga: offboarding opens a case on identity's fact and commands every
+ * participant to hide the leaver's share; each confirms; the last confirmation completes the case,
+ * which commands the erasure and tells identity the portal is clean. The real scenarios and the
+ * real participants, on records; what production keeps in application and infrastructure is the
+ * lab's own glue ({@link OffboardingGlue}, {@link SagaAnnouncerOnRecords}, and the participants'
+ * readers here).
+ *
+ * <p>Stage 2 plays identity by hand, as portal-specs' {@code ClosureEstate} does: the caller
+ * announces the fact ({@link #identityClosesTheAccountOf}) and reads the verdicts identity was given
+ * ({@link #verdicts()}).
+ */
+public final class DesignB {
+
+    public static final String NAME = "B";
+
+    /** The participants offboarding waits for, in the order the glue addresses them. */
+    public static final List<String> PARTICIPANTS = List.of(Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS);
+
+    /** Identity's consumer group on the verdicts' topic. */
+    public static final String IDENTITY_GROUP = "security";
+
+    private final World world;
+    private final FakeSagaStore sagas;
+    private final List<Message.Verdict> heardByIdentity = new ArrayList<>();
+
+    private DesignB(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
+        this.world = world;
+        Wire wire = world.wire();
+
+        // ---- offboarding: its scenarios, each in a transaction of its database, saying what they
+        // say through the port into an outbox in that same database
+        FakeTransactions database = world.estate().database(Parts.OFFBOARDING);
+        this.sagas = new FakeSagaStore(database);
+        InMemoryOutbox<Wire.Post> outbox = new InMemoryOutbox<>(database, wire.topics());
+        SagaAnnouncer announcer = new SagaAnnouncerOnRecords(outbox::append);
+        Set<String> participants = Set.copyOf(PARTICIPANTS);
+        OffboardingGlue glue = new OffboardingGlue(
+                new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, World.CLOCK),
+                new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, World.CLOCK),
+                world.estate().runner(Parts.OFFBOARDING));
+        wire.consume(Parts.OFFBOARDING, Wire.SECURITY_EVENTS, post -> glue.handle(OffboardingGlue.SECURITY,
+                post.message() instanceof Message.AccountDeletionRequested fact ? factOnTheWayIn.apply(fact) : post.message()));
+        // which arrival is whose is the topic's to say, as SagaTopics#senderOf says it
+        wire.consume(Parts.OFFBOARDING, Wire.MEMES_EVENTS, post -> glue.handle(Parts.MEMES, post.message()));
+        wire.consume(Parts.OFFBOARDING, Wire.COMMENTS_EVENTS, post -> glue.handle(Parts.COMMENTS, post.message()));
+        wire.consume(Parts.OFFBOARDING, Wire.COLLECTIONS_EVENTS, post -> glue.handle(Parts.COLLECTIONS, post.message()));
+
+        // ---- the participants: each reads the command as its deployed listener does
+        MemesClosureParticipant memes = world.memes().closureParticipant();
+        wire.consume(Parts.MEMES, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.MEMES, post).ifPresent(memes::handle));
+        CommentsClosureParticipant comments = world.comments().closureParticipant();
+        wire.consume(Parts.COMMENTS, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.COMMENTS, post).ifPresent(comments::handle));
+        CollectionsClosureParticipant collections = world.collections().closureParticipant();
+        wire.consume(Parts.COLLECTIONS, Wire.CONTENT_COMMANDS, post -> commandFor(null, post).ifPresent(command -> {
+            // no outbox, so the word goes out after the work, from the consumer: a mark that
+            // committed with its word unsent is redelivered and re-marked (PurgeCommandsConsumer)
+            if (collections.handle(command) instanceof ClosureOutcome.Reserved(int reserved)) {
+                wire.topics().enqueue(new Wire.Post(Wire.COLLECTIONS_EVENTS, command.sagaId(),
+                        new Message.Confirmation(command.sagaId(), command.userId().toString(), reserved)));
+            }
+        }));
+
+        // ---- identity, played by hand: it only listens for the verdict
+        wire.consume(IDENTITY_GROUP, Wire.OFFBOARDING_EVENTS, post -> {
+            if (post.message() instanceof Message.Verdict verdict) {
+                heardByIdentity.add(verdict);
+            }
+        });
+    }
+
+    /** Stage 2: offboarding and the participants; the caller plays identity. */
+    public static DesignB withIdentityPlayedByHand(World world) {
+        return new DesignB(world, UnaryOperator.identity());
+    }
+
+    /**
+     * The same, with the fact changed on its way into offboarding's glue — a broken mapping, for
+     * the case that shows the checkpoint can go red.
+     */
+    public static DesignB withIdentityPlayedByHand(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
+        return new DesignB(world, factOnTheWayIn);
+    }
+
+    /**
+     * Identity closes the account and says so on its topic, shaped as {@code OutboxClosureAnnouncer}
+     * shapes it. Deterministic ids, so a seed replays the same run.
+     */
+    public void identityClosesTheAccountOf(Email email, UserId leaver) {
+        String address = email.value();
+        world.wire().topics().enqueue(new Wire.Post(Wire.SECURITY_EVENTS, address, new Message.AccountDeletionRequested(
+                nameOf("fact:" + address), nameOf("security-saga:" + address), address, leaver.toString(),
+                ClosureInitiator.SELF.wire(), null)));
+    }
+
+    /** Offboarding's cases. */
+    public FakeSagaStore sagas() {
+        return sagas;
+    }
+
+    /** The type of every verdict identity was given, duplicates included. */
+    public List<String> verdicts() {
+        return heardByIdentity.stream().map(Message.Verdict::type).toList();
+    }
+
+    /**
+     * The command as the deployed listeners read it; {@code axis} names whose rule the policy would
+     * be searched for, and null is collections, which reads none. The pilot's closures carry no
+     * policy: reading one needs JSON, which the boundary bans.
+     */
+    static Optional<ClosureCommand> commandFor(String axis, Wire.Post post) {
+        if (!(post.message() instanceof Message.Command command)) {
+            return Optional.empty();
+        }
+        if (axis != null && command.policy() != null) {
+            throw new UnsupportedOperationException("a rule per axis is read out of JSON, which the lab's boundary bans");
+        }
+        return Optional.of(new ClosureCommand(
+                textOf(command.type()),
+                textOf(command.sagaId()),
+                ClosureCommand.userIdOf(command.userId()).orElse(null),
+                textOf(command.initiatedBy()),
+                Optional.empty()));
+    }
+
+    private static String textOf(String raw) {
+        return raw == null ? "" : raw;
+    }
+
+    private static String nameOf(String seed) {
+        return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+}

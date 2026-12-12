@@ -347,6 +347,30 @@ wiadomości na grupę, kaskada okablowana, warunki odtwarzalności z §4.7 speł
     prawdziwy `EventsRouter` z prawdziwym klejem, bez trzeciego zapisu tych samych przypadków.
 - Przerywamy, jeśli różnicy nie da się wyjaśnić. Znaczy to, że drut laboratorium rozjechał się z
   produkcyjnym, i decyzja o granicy (§9.2) wraca do właściciela.
+- **Wynik 12.12: zrobiony.**
+  - Punkt kontrolny (`CheckpointTest`): B na zasiewie wzorca dotrzymuje jego obietnic w 30 z 30
+    komórek (15 układów × 2 kontrakty × 100 ziaren), w każdej komórce jakiś przebieg dał MARK po
+    ERASE. Ten sam werdykt co `ClosureUnderEveryArrangementTest`.
+  - Przypadek czerwony: nowe id faktu przy każdej dostawie daje ŁAMIE (dwie sprawy odchodzącego
+    zamiast jednej).
+  - Test porównawczy w `portal-specs` (`LabGlueAgreesWithTheRouterTest`, klej z test-jara
+    laboratorium): 25 historii, router i klej zostawiają te same sprawy i mówią to samo. Celowo
+    zepsuty limit polityki daje czerwień. Poza porównaniem, bo rekord tego nie wyrazi: pole jako
+    JSON null lub złego typu, polityka niebędąca obiektem, ładunek niebędący JSON-em, nieznany typ.
+    Sweeper należy do etapu 5.
+  - Odtwarzalność: poprawka `PurgeUserComments.Purged` w `comments-usecase` (commit 420117f, test
+    czerwony na starej kopii). Plik wyników A się nie zmienił po okablowaniu kaskady.
+  - Znalezisko po drodze: kaskada odrzuca identyfikatory treści, które nie są UUID
+    (`Ids.usable` w `meme-deletion`). Pierwszy zasiew laboratorium miał czytelne identyfikatory i
+    kaskada po cichu nie działała; złapał to punkt kontrolny. Zasiew używa teraz UUID z nazw, jak
+    `ContentIds` w `portal-specs`.
+  - Porty B napisane przez laboratorium: `SagaAnnouncerOnRecords` (`markStillWaiting` zawsze
+    „nie”, do etapu 5), potwierdzenia memes i comments przez outbox części, `MemeEvents` i
+    `CommentEvents`. Klej: `OffboardingGlue` oraz czytanie komend i `Reserved` w `DesignB`.
+  - Czas: testy laboratorium 2,0 s według surefire (zamknięcie 1,07 s, punkt kontrolny 0,76 s,
+    kontrole 0,18 s).
+  - Zmiany poza laboratorium: `comments-usecase` (poprawka kolejności) oraz `portal-specs` (zależność
+    od test-jara laboratorium i test porównawczy). `shared` i `account-closure-2` bez zmian.
 
 **Etap 3 — tożsamość jako piąta część, prawa P1–P3. Koniec pilotażu.** Prawdziwe
 `StartAccountDeletion`, `CompletePurge` i `CompensatePurge`. `ContentPurge` dla B to adapter nad

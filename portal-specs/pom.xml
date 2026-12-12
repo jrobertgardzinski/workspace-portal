@@ -235,6 +235,16 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- the laboratory's offboarding glue, which stands in for EventsRouter below the line
+                 the lab may not cross; closure.LabGlueAgreesWithTheRouterTest hands both the same
+                 arrivals. Here, because only this side may speak JSON -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>portal-lab</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <!-- the use cases that take content down -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>memes-usecase</artifactId>

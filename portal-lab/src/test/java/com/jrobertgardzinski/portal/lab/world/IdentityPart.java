@@ -63,7 +63,7 @@ public final class IdentityPart {
     private final ClosureAnnouncerOnOutbox announcer;
     private final DeleteAccount deleteAccount;
 
-    IdentityPart(FakeTransactions database, OrchestrationRunner runner, Clock clock, Broker<Message> broker) {
+    IdentityPart(FakeTransactions database, OrchestrationRunner runner, Clock clock, Broker<Wire.Post> topics) {
         this.database = database;
         this.runner = runner;
         this.clock = clock;
@@ -74,7 +74,7 @@ public final class IdentityPart {
         this.mailedLinks = new FakeMailedLinkRepository(database, clock);
         this.sagas = new FakeAccountDeletionSagaRepository(database);
         this.elevations = new TableElevations(database);
-        this.announcer = new ClosureAnnouncerOnOutbox(new InMemoryOutbox<>(database, broker));
+        this.announcer = new ClosureAnnouncerOnOutbox(new InMemoryOutbox<>(database, topics));
         this.deleteAccount = new DeleteAccount(accounts, sessions, factors, mailedLinks);
     }
 
