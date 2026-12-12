@@ -11,9 +11,11 @@ import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
@@ -66,7 +68,7 @@ public final class DesignB {
     private final InMemoryInbox inbox;
 
     private DesignB(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn,
-                    boolean identityInPlay) {
+                    boolean identityInPlay, boolean asksWhetherTheMarkLeft) {
         this.world = world;
         Wire wire = world.wire();
 
@@ -75,12 +77,18 @@ public final class DesignB {
         FakeTransactions database = world.estate().database(Parts.OFFBOARDING);
         this.sagas = new FakeSagaStore(database);
         InMemoryOutbox<Wire.Post> outbox = new InMemoryOutbox<>(database, wire.topics());
-        SagaAnnouncer announcer = new SagaAnnouncerOnRecords(outbox::append);
+        SagaAnnouncer announcer = new SagaAnnouncerOnRecords(outbox::append,
+                asksWhetherTheMarkLeft ? SagaAnnouncerOnRecords.markUnsentOn(wire) : (sagaId, userId) -> false);
         Set<String> participants = Set.copyOf(PARTICIPANTS);
         OffboardingGlue glue = new OffboardingGlue(
-                new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, World.CLOCK),
-                new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, World.CLOCK),
+                new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, world.clock()),
+                new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, world.clock()),
                 world.estate().runner(Parts.OFFBOARDING));
+        // and its sweeper, on the schedule: a case unanswered for 120 s is re-commanded, three
+        // times, then given up — unless its MARK has not left yet
+        SweepOverdueSagas sweeper = new SweepOverdueSagas(
+                new SweepOverdue(sagas, SweepOverdue.DEFAULT_PURGE_TIMEOUT), announcer, world.clock());
+        world.everyTick(() -> world.estate().runner(Parts.OFFBOARDING).run(sweeper, new SweepOverdueSagas.Input()));
         wire.consume(Parts.OFFBOARDING, Wire.SECURITY_EVENTS, post -> glue.handle(OffboardingGlue.SECURITY,
                 post.message() instanceof Message.AccountDeletionRequested fact ? factOnTheWayIn.apply(fact) : post.message()));
         // which arrival is whose is the topic's to say, as SagaTopics#senderOf says it
@@ -115,7 +123,15 @@ public final class DesignB {
 
     /** The same, for a test that wants to look at the design afterwards. */
     public static DesignB withIdentityInPlay(World world) {
-        return new DesignB(world, UnaryOperator.identity(), true);
+        return new DesignB(world, UnaryOperator.identity(), true, true);
+    }
+
+    /**
+     * A control: B whose announcer answers no when the sweeper asks whether a case's MARK is still
+     * unsent, as {@code RenderingAnnouncer} does — the sweeper then judges a case nobody was told of.
+     */
+    public static DesignB notAskingWhetherTheMarkLeft(World world) {
+        return new DesignB(world, UnaryOperator.identity(), true, false);
     }
 
     /**
@@ -128,7 +144,7 @@ public final class DesignB {
 
     /** Stage 2: offboarding and the participants; the caller plays identity. */
     public static DesignB withIdentityPlayedByHand(World world) {
-        return new DesignB(world, UnaryOperator.identity(), false);
+        return new DesignB(world, UnaryOperator.identity(), false, true);
     }
 
     /**
@@ -136,7 +152,7 @@ public final class DesignB {
      * the case that shows the checkpoint can go red.
      */
     public static DesignB withIdentityPlayedByHand(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
-        return new DesignB(world, factOnTheWayIn, false);
+        return new DesignB(world, factOnTheWayIn, false, true);
     }
 
     /**

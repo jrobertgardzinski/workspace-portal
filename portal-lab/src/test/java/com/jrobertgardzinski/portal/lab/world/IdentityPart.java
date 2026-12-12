@@ -23,6 +23,7 @@ import com.jrobertgardzinski.security.domain.vo.SessionTokensConfig;
 import com.jrobertgardzinski.security.domain.vo.StepUpAction;
 import com.jrobertgardzinski.security.domain.vo.token.AccessToken;
 import com.jrobertgardzinski.security.domain.vo.token.PasswordResetToken;
+import com.jrobertgardzinski.security.orchestration.account.CompensateOverduePurges;
 import com.jrobertgardzinski.security.orchestration.account.CompensatePurge;
 import com.jrobertgardzinski.security.orchestration.account.CompletePurge;
 import com.jrobertgardzinski.security.orchestration.account.StartAccountDeletion;
@@ -65,6 +66,7 @@ public final class IdentityPart {
     private final TableElevations elevations;
     private final ClosureAnnouncerOnOutbox announcer;
     private final DeleteAccount deleteAccount;
+    private Duration givesUpAfter = Duration.ofMinutes(12);
 
     IdentityPart(FakeTransactions database, OrchestrationRunner runner, Clock clock, Broker<Wire.Post> topics) {
         this.database = database;
@@ -88,7 +90,22 @@ public final class IdentityPart {
      */
     public BeginAccountDeletion beginAccountDeletion(boolean awaitPortalPurge) {
         return new BeginAccountDeletion(sagas, announcer, deleteAccount, accounts,
-                new AccountDeletionConfig(Duration.ofMinutes(12), awaitPortalPurge), clock);
+                new AccountDeletionConfig(givesUpAfter, awaitPortalPurge), clock);
+    }
+
+    /**
+     * How long security waits for the portal before it gives the account back: twelve minutes, a
+     * property that can be overridden — nothing but a test that copies offboarding's number ties it
+     * to offboarding's own clock.
+     */
+    public void givesUpAfter(Duration timeout) {
+        this.givesUpAfter = timeout;
+    }
+
+    /** Security's scheduled job: every deletion the portal has not answered in time is given up. */
+    public CompensateOverduePurges compensateOverduePurges() {
+        return new CompensateOverduePurges(sagas, accounts, announcer,
+                new AccountDeletionConfig(givesUpAfter, true), clock);
     }
 
     /** Security's answer to offboarding's PURGED: delete the account and say goodbye. */

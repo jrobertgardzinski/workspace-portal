@@ -38,7 +38,8 @@ public enum Law {
     },
 
     /**
-     * Checked when a run in which the account refused to go has finished: alice can sign in again
+     * Checked when a run in which something went wrong — the account refused, a part was late, a
+     * command was not sent — has finished with the account still there: alice can sign in again
      * — her account is there and not locked — and everything of hers is where it was: content in
      * sight, nothing left hidden, ballots, second factor, recovery codes and mailed links (decided
      * 12.12, plan §9.4). Sessions are not part of it: every multi-step design revokes them when it
@@ -67,7 +68,7 @@ public enum Law {
             }
             return missing.isEmpty()
                     ? Optional.empty()
-                    : Optional.of("konto odmówiło, a nie wróciło: " + String.join(", ", missing));
+                    : Optional.of("konto zostało, a nie wróciło: " + String.join(", ", missing));
         }
     },
 

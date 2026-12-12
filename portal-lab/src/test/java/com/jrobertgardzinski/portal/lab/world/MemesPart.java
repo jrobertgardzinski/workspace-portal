@@ -6,6 +6,9 @@ import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.memes.domain.FakeMemeRepository;
 import com.jrobertgardzinski.memes.domain.FakePurgePolicyOverride;
 import com.jrobertgardzinski.memes.domain.FakeVoteRepository;
+import com.jrobertgardzinski.memes.domain.MemeEvents;
+import com.jrobertgardzinski.memes.orchestration.TakeMemeDown;
+import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
@@ -33,6 +36,9 @@ public final class MemesPart {
     private final MarkUserContentForErasure hide;
     private final PurgeUserContent destroy;
     private final RestoreUserContent restore;
+    private final TableContentIndex contentIndex;
+    private final TableTags tags;
+    private final MemeEvents events;
 
     MemesPart(FakeTransactions database, Clock clock, Broker<Wire.Post> topics) {
         this.database = database;
@@ -40,9 +46,10 @@ public final class MemesPart {
         this.votes = new FakeVoteRepository(database);
         this.outbox = new InMemoryOutbox<>(database, topics);
         this.hide = new MarkUserContentForErasure(rows, clock);
-        this.destroy = new PurgeUserContent(rows, rows, votes,
-                new TableContentIndex(database), new TableTags(database),
-                memeId -> outbox.append(new Wire.Post(Wire.MEMES_EVENTS, memeId, new Message.MemeDeleted(memeId))),
+        this.contentIndex = new TableContentIndex(database);
+        this.tags = new TableTags(database);
+        this.events = memeId -> outbox.append(new Wire.Post(Wire.MEMES_EVENTS, memeId, new Message.MemeDeleted(memeId)));
+        this.destroy = new PurgeUserContent(rows, rows, votes, contentIndex, tags, events,
                 new FakePurgePolicyOverride(database), new PurgeRule.Delete());
         this.restore = new RestoreUserContent(rows);
     }
@@ -65,6 +72,11 @@ public final class MemesPart {
         ClosureConfirmations confirmations = (sagaId, leaver, reserved) -> outbox.append(new Wire.Post(
                 Wire.MEMES_EVENTS, sagaId, new Message.Confirmation(sagaId, leaver.toString(), reserved)));
         return new MemesClosureParticipant(hide, restore, destroy, confirmations, Observations.silent(), database);
+    }
+
+    /** The author taking a meme down: the product's scenario, as the gallery's endpoint runs it. */
+    public TakeMemeDown takeMemeDown() {
+        return new TakeMemeDown(rows, new DeleteMeme(rows, votes, contentIndex, tags, events));
     }
 
     void posted(String memeId, UserId author) {

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
 /**
@@ -20,15 +21,27 @@ import java.util.function.Consumer;
  * is derived from the case and its type, so a repetition is the same message; the basis travels on
  * every command, SELF when the case has none.
  *
- * <p>{@link #markStillWaiting} answers no, as {@code RenderingAnnouncer} does by default: the sweeper
- * that asks it is stage 5's.
+ * <p>{@link #markStillWaiting} asks what {@code OutboxSagaAnnouncer} asks its outbox table: is a
+ * MARK under the leaver's key written and not yet sent. On the lab's wire that is a post the relay
+ * holds ({@link Wire#stillUnsent}). A design can be built that answers no, as
+ * {@code RenderingAnnouncer} does: the control that shows the question matters.
  */
 public final class SagaAnnouncerOnRecords implements SagaAnnouncer {
 
     private final Consumer<Wire.Post> outbox;
+    private final BiPredicate<UUID, UUID> markUnsent;
 
-    public SagaAnnouncerOnRecords(Consumer<Wire.Post> outbox) {
+    public SagaAnnouncerOnRecords(Consumer<Wire.Post> outbox, BiPredicate<UUID, UUID> markUnsent) {
         this.outbox = outbox;
+        this.markUnsent = markUnsent;
+    }
+
+    /** The question asked of the wire: a MARK under this key, written and not yet sent. */
+    public static BiPredicate<UUID, UUID> markUnsentOn(Wire wire) {
+        return (sagaId, userId) -> wire.stillUnsent(post -> Wire.CONTENT_COMMANDS.equals(post.topic())
+                && keyOf(sagaId, userId).equals(post.key())
+                && post.message() instanceof Message.Command command
+                && ClosureMessages.PURGE_USER_CONTENT.equals(command.type()));
     }
 
     @Override
@@ -60,7 +73,7 @@ public final class SagaAnnouncerOnRecords implements SagaAnnouncer {
 
     @Override
     public boolean markStillWaiting(UUID sagaId, UUID userId) {
-        return false;
+        return markUnsent.test(sagaId, userId);
     }
 
     private void command(String type, UUID sagaId, UUID userId, String policy, String initiatedBy) {

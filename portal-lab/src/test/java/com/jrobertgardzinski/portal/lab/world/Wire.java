@@ -4,11 +4,14 @@ import com.jrobertgardzinski.orchestration.test.AnyBroker;
 import com.jrobertgardzinski.orchestration.test.Broker;
 import com.jrobertgardzinski.orchestration.test.Estate;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The broker between the parts, laid out as it is deployed: topics, and consumer groups that each
@@ -20,6 +23,10 @@ import java.util.function.Consumer;
  * <p>The broker swallows whatever a consumer throws and redelivers; so the wrapper every consumer
  * gets writes the throw down first, and after every delivery hands control to whoever watches the
  * laws.
+ *
+ * <p>Time (stage 5) comes over the wire too: a tick is a record on the clock's topic, drawn by the
+ * broker among the others, and what is held — a post written but not yet relayed, or every copy
+ * for a group whose consumer is down — goes out on the first tick at or after its hour.
  */
 public final class Wire {
 
@@ -32,6 +39,8 @@ public final class Wire {
     public static final String COMMENTS_EVENTS = "comments-events";
     public static final String COLLECTIONS_EVENTS = "usercollections-events";
     public static final String OFFBOARDING_EVENTS = "offboarding-events";
+    /** Not a deployed topic: the lab's ticks. */
+    public static final String CLOCK = "clock";
 
     /** One record on a topic, as an outbox's relay or a consumer hands it to the broker. */
     public record Post(String topic, String key, Message message) {
@@ -62,15 +71,58 @@ public final class Wire {
         }
     }
 
+    private record Held<T>(T what, Instant until) {
+    }
+
     private final AnyBroker<Copy> broker;
+    private final Clock clock;
     private final Map<String, List<String>> groupsReading = new LinkedHashMap<>();
     private final List<Post> posted = new ArrayList<>();
     private final List<Failure> failures = new ArrayList<>();
+    private final List<Held<Predicate<Post>>> unrelayed = new ArrayList<>();
+    private final Map<String, Instant> groupsDown = new LinkedHashMap<>();
+    private final List<Held<Post>> heldPosts = new ArrayList<>();
+    private final List<Held<Copy>> heldCopies = new ArrayList<>();
     private Runnable afterEachDelivery = () -> {
     };
 
-    Wire(World.Contract contract) {
+    Wire(World.Contract contract, Clock clock) {
         this.broker = AnyBroker.guaranteeing(contract.delivery(), contract.order(), Copy::partition);
+        this.clock = clock;
+    }
+
+    /** The relay of the outbox that writes these posts is down until {@code until}: written, not sent. */
+    public void unrelayedUntil(Predicate<Post> which, Instant until) {
+        unrelayed.add(new Held<>(which, until));
+    }
+
+    /** {@code group}'s consumer is down until {@code until}: its copies wait for it. */
+    public void downUntil(String group, Instant until) {
+        groupsDown.put(group, until);
+    }
+
+    /** Whether a post like this is written and not yet sent: what {@code markStillWaiting} asks. */
+    public boolean stillUnsent(Predicate<Post> which) {
+        return heldPosts.stream().anyMatch(held -> which.test(held.what()));
+    }
+
+    /** {@code times} ticks for the group that keeps the time, drawn by the broker among the rest. */
+    public void tick(int times) {
+        Post tick = new Post(CLOCK, CLOCK, new Message.Tick());
+        for (int i = 0; i < times; i++) {
+            broker.enqueue(new Copy(World.TIME, tick));
+        }
+    }
+
+    /** Sends what was held and whose hour has come, in the order it was held. */
+    void releaseDue() {
+        Instant now = clock.instant();
+        List<Held<Post>> posts = heldPosts.stream().filter(held -> !now.isBefore(held.until())).toList();
+        heldPosts.removeAll(posts);
+        posts.forEach(held -> publish(held.what()));
+        List<Held<Copy>> copies = heldCopies.stream().filter(held -> !now.isBefore(held.until())).toList();
+        heldCopies.removeAll(copies);
+        copies.forEach(held -> broker.enqueue(held.what()));
     }
 
     /** Where every outbox's relay and every consumer hands a post. */
@@ -129,8 +181,21 @@ public final class Wire {
     }
 
     private void publish(Post post) {
+        Instant now = clock.instant();
+        for (Held<Predicate<Post>> relay : unrelayed) {
+            if (now.isBefore(relay.until()) && relay.what().test(post)) {
+                heldPosts.add(new Held<>(post, relay.until()));
+                return;
+            }
+        }
         posted.add(post);
-        groupsReading.getOrDefault(post.topic(), List.of())
-                .forEach(group -> broker.enqueue(new Copy(group, post)));
+        for (String group : groupsReading.getOrDefault(post.topic(), List.of())) {
+            Instant up = groupsDown.get(group);
+            if (up != null && now.isBefore(up)) {
+                heldCopies.add(new Held<>(new Copy(group, post), up));
+            } else {
+                broker.enqueue(new Copy(group, post));
+            }
+        }
     }
 }

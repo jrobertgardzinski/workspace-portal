@@ -1,13 +1,16 @@
 package com.jrobertgardzinski.portal.lab.design;
 
 import com.jrobertgardzinski.email.domain.Email;
+import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
+import com.jrobertgardzinski.offboarding.domain.Retry;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
+import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
@@ -70,7 +73,7 @@ public final class DesignBPrime {
         FakeTransactions offboarding = world.estate().database(Parts.OFFBOARDING);
         this.cases = new FakeSagaStore(offboarding);
         this.offboardingSays = new InMemoryOutbox<>(offboarding, wire.topics());
-        this.commands = new SagaAnnouncerOnRecords(offboardingSays::append);
+        this.commands = new SagaAnnouncerOnRecords(offboardingSays::append, SagaAnnouncerOnRecords.markUnsentOn(wire));
         this.fates = new InMemoryTable<>(offboarding);
         Set<String> participants = Set.copyOf(DesignB.PARTICIPANTS);
         this.begin = new BeginOffboarding(cases, participants);
@@ -91,6 +94,9 @@ public final class DesignBPrime {
                 }
             });
         }
+
+        SweepOverdue overdue = new SweepOverdue(cases, SweepOverdue.DEFAULT_PURGE_TIMEOUT);
+        world.everyTick(() -> offboardingRuns.run(new Sweep(overdue), null));
 
         DesignB.participantsReadCommands(world);
 
@@ -179,6 +185,39 @@ public final class DesignBPrime {
         }
     }
 
+    /**
+     * The schedule, on B's use case: a case unanswered for 120 s is re-commanded, three times, then
+     * given up — unless its MARK has not left yet. A case given up on is decided as if the account
+     * had stayed, for good: the parts bring back what they hid. Identity is not told; its own clock
+     * gives the account back.
+     */
+    private final class Sweep extends AllOrNothing<Void, Integer> {
+
+        private final SweepOverdue overdue;
+
+        Sweep(SweepOverdue overdue) {
+            this.overdue = overdue;
+        }
+
+        @Override
+        protected Integer execute(Void nothing) {
+            Instant now = now();
+            SweepOverdue.Swept swept = overdue.execute(now, commands::markStillWaiting);
+            for (Retry retry : swept.retries()) {
+                if (overdue.charge(retry, now)) {
+                    commands.commandMark(retry.sagaId(), retry.userId(), retry.policy(), retry.initiatedBy());
+                }
+            }
+            for (Compensated givenUp : swept.compensated()) {
+                if (fates.find(givenUp.sagaId()).isEmpty()) {
+                    fates.put(givenUp.sagaId(), Fate.STAYS);
+                    commands.commandRestore(givenUp.sagaId(), givenUp.userId());
+                }
+            }
+            return swept.compensated().size();
+        }
+    }
+
     private record Decision(String caseId, Fate fate) {
     }
 
@@ -254,8 +293,8 @@ public final class DesignBPrime {
         };
     }
 
-    private static Instant now() {
-        return Instant.now(World.CLOCK);
+    private Instant now() {
+        return world.clock().instant();
     }
 
     private static String nameOf(String seed) {

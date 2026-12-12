@@ -474,6 +474,57 @@ Stan „niewysłane” i pojedyncza dostawa przez własny buforujący `Broker`. 
 - Kryterium: oba scenariusze „given up on” mają odpowiednik w macierzy; wyścig dwóch zegarów ma
   własną komórkę; reguła sweepera `markStillWaiting` jest sprawdzana (projekt bez niej wychodzi
   czerwony; dziś byłby tak samo zielony).
+- **Wynik 12.12** (decyzja właściciela: produkcję odłożyć, etap 5 zrobić):
+  - Zegar: `AdjustableClock` od 12:00, tyknięcie co 30 s, jak sweepery w produkcji
+    (`AccountDeletionTimeouts` co 30 s, `Main.SWEEP_EVERY` 15 s). Tyknięcie to wiadomość, którą
+    `AnyBroker` losuje między resztą. W każdym tyknięciu najpierw zadanie tożsamości
+    (`CompensateOverduePurges`), potem sweeper projektu. Po 30 tyknięciach zegar idzie dalej, aż
+    świat ucichnie: po 13. minucie i 3 minutach bez niczego poza tyknięciami. Bez tego ogona przy
+    kontrakcie bez kolejności broker oddawał tyknięcia przed faktem i sprawa otwierała się w
+    10. minucie, a P2 czytało stan, w którym sweeper jeszcze by zrezygnował.
+  - „Niewysłane” i „część nie działa” robi `Wire` (wstrzymany post albo kopia dla grupy), bez
+    własnego `Broker`. `markStillWaiting` pyta o wstrzymany MARK pod kluczem odchodzącego, jak
+    `OutboxSagaAnnouncer` pyta tabelę outboxu.
+  - B dostał `SweepOverdueSagas` z produkcji. B′ dostał własny sweeper nad `SweepOverdue`:
+    ponowienie to MARK, a rezygnacja to los „konto zostaje” i RESTORE. Konto oddaje zegar
+    tożsamości, bez nowego zdania.
+  - Przebiegi w macierzy (fault jest teraz kolumną):
+    - ACCOUNT_REFUSES z zegarami;
+    - A_PART_IS_SILENT: collections milczy do końca, a alice zdejmuje mem, który zamknięcie już
+      ukryło;
+    - MARK_UNSENT: relay offboardingu stoi do 11. minuty;
+    - CLOCKS_RACE: tożsamość poddaje się po 6 min, collections nie działa do 7.
+    - P2 czyta się w każdym przebiegu poza NONE, gdy konto zostało; inaczej „NIE DOTYCZY”.
+  - Macierz:
+    - B′ DOTRZYMUJE P1–P3 w każdym przebiegu, 52 z 52 układów, oba kontrakty.
+    - B łamie P2 we wszystkich czterech przebiegach z zegarem. Przy odmowie konto wraca
+      odblokowane po 12 min, a treści nie ma — to świadek zgodny z produkcją. Przy milczącym
+      collections ponowiona dostawa MARK po RESTORE z rezygnacji ukrywa komentarze na zawsze,
+      bo potwierdzenie trafia do zamkniętej sprawy. P1 B łamie wszędzie poza A_PART_IS_SILENT.
+    - A bez zmian: DOTRZYMUJE w układzie 15, w pozostałych ODMOWA.
+  - Kryteria (`TimeTest`, mikroserwisy, oba kontrakty, 100 ziaren):
+    - oba „given up on”: przy milczącym collections wraca tylko to, co ukryto (collections nic
+      nie ukrył). Alice słyszy `NoSuchMeme`, a mem wraca. Bez RESTORE z rezygnacji w B′ oba testy
+      są czerwone. Przy collections wracającym w 11. minucie ten sabotaż przechodził zielono, bo
+      spóźnione potwierdzenia słyszą los jeszcze raz — stąd przebieg z milczeniem do końca;
+    - wyścig zegarów ma własną komórkę (CLOCKS_RACE). B traci treść przy odblokowanym koncie,
+      B′ nie łamie P2;
+    - `markStillWaiting`: B nie oddaje sprawy przed wyjściem MARK, a kontrola bez tego pytania
+      (`notAskingWhetherTheMarkLeft`) oddaje.
+  - Plik wyników jest identyczny w dwóch przebiegach.
+  - Czas, poza budżetem 15 s:
+    - macierz 85,8 s;
+    - pętla z testem porównawczym 98 s ściany.
+    - Pomiar: przebieg z zegarem kosztuje 0,8–1,1 ms wobec 0,3 ms bez zegara. Na czas składają
+      się snapshot po każdej dostawie (31%), szukanie dostawy w `AnyBroker` (22%) i otwieranie
+      transakcji w atrapach (19%). Dwa ostatnie są w `shared`.
+    - Ziaren nie ciąłem bez decyzji właściciela; 15 s wymagałoby kilku ziaren albo mniej układów.
+  - Rozmiar laboratorium: 3844 linie, 2798 bez komentarzy i pustych.
+  - Zmiany poza laboratorium: brak.
+  - Czego wynik nie pokazuje:
+    - ponowień uczestników (90 s) i alarmu po 30 min;
+    - rezygnacji tożsamości, gdy sprawa w offboardingu jeszcze trwa, poza CLOCKS_RACE;
+    - ERASE, które się nie udaje (§7).
 
 **Etap 6 — kolejne procesy,** każdy z własnym kryterium:
 - kaskada usunięcia mema uruchomiona samodzielnie (`TakeMemeDown`): choreografia bez orkiestratora;
@@ -495,7 +546,7 @@ kontekście. Nazwy autorów nie mają dziś wołającego na warstwie orchestrati
   zostało”, takie samo w A, B i B′.
 - ERASE, które się nie udaje: w produkcji jest porzucane po 90 s i nikt go nie ponawia (sweeper
   ocenia tylko sprawy STARTED), więc treść zostaje ukryta na zawsze.
-- Czasu, dopóki nie ma etapu 5.
+- Czasu poza zegarami z etapu 5: tożsamości (12 min), sweepera offboardingu i wstrzymanego relaya.
 
 To zostaje testom infrastruktury, `portal-specs` i e2e.
 

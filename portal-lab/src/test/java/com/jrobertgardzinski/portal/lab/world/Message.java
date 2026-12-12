@@ -83,4 +83,8 @@ public sealed interface Message {
     /** Design B′, identity to offboarding: the account stayed, so everything hidden comes back. */
     record AccountStays(String caseId, String userId) implements Message {
     }
+
+    /** Not a production message: a minute passes, and the jobs that run on a schedule run. */
+    record Tick() implements Message {
+    }
 }

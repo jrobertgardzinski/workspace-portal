@@ -1,6 +1,7 @@
 package com.jrobertgardzinski.portal.lab.world;
 
 import com.jrobertgardzinski.collections.deletion.CollectionsDeletionParticipant;
+import com.jrobertgardzinski.clock.AdjustableClock;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
 import com.jrobertgardzinski.deletion.CommentsDeleted;
@@ -18,16 +19,20 @@ import com.jrobertgardzinski.security.orchestration.account.StartAccountDeletion
 import com.jrobertgardzinski.security.usecase.account.ContentPurge;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 
 /**
  * The portal as far as closing an account reaches, built on one {@link Estate}: the parts, each on
- * the database its arrangement gives it, one {@link Wire} between them, a clock that does not move.
+ * the database its arrangement gives it, one {@link Wire} between them, and a clock that moves only
+ * when a tick is delivered: then what was held and whose hour has come goes out, and every job that
+ * runs on a schedule runs — identity's {@code CompensateOverduePurges} always, a design's own sweeper
+ * if it has one ({@link #everyTick}). A run without ticks is a run in which no time passes.
  * A meme's cascade is wired here, because it belongs to every design: memes announces a meme gone,
  * comments drops its thread and says which comments went, collections drops the pointers at both.
  *
@@ -89,12 +94,24 @@ public final class World {
         }
     }
 
-    public static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-12T12:00:00Z"), ZoneOffset.UTC);
+    /** When every run begins. */
+    public static final Instant START = Instant.parse("2026-12-12T12:00:00Z");
+    /**
+     * How far one tick moves the clock: security's give-up job runs every 30 s
+     * ({@code AccountDeletionTimeouts}), offboarding's sweeper every 15 s ({@code Main.SWEEP_EVERY}).
+     * A coarser tick would stretch the sweeper's rounds: a case is overdue only strictly after
+     * 120 s, so with a minute's tick each round takes three.
+     */
+    public static final Duration TICK = Duration.ofSeconds(30);
+    /** The group that keeps the time. */
+    public static final String TIME = "time";
 
     private static final List<String> EVERY_PART =
             List.of(Parts.IDENTITY, Parts.OFFBOARDING, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS);
 
     private final Estate estate;
+    private final AdjustableClock clock = new AdjustableClock(START, ZoneOffset.UTC);
+    private final List<Runnable> onSchedule = new ArrayList<>();
     private final Wire wire;
     private final IdentityPart identity;
     private final MemesPart memes;
@@ -106,12 +123,21 @@ public final class World {
 
     public World(Estate estate, Contract contract) {
         this.estate = estate;
-        this.wire = new Wire(contract);
-        this.identity = new IdentityPart(estate.database(Parts.IDENTITY), estate.runner(Parts.IDENTITY), CLOCK,
+        this.wire = new Wire(contract, clock);
+        this.identity = new IdentityPart(estate.database(Parts.IDENTITY), estate.runner(Parts.IDENTITY), clock,
                 wire.topics());
-        this.memes = new MemesPart(estate.database(Parts.MEMES), CLOCK, wire.topics());
-        this.comments = new CommentsPart(estate.database(Parts.COMMENTS), CLOCK, wire.topics());
-        this.collections = new CollectionsPart(estate.database(Parts.COLLECTIONS), CLOCK);
+        this.memes = new MemesPart(estate.database(Parts.MEMES), clock, wire.topics());
+        this.comments = new CommentsPart(estate.database(Parts.COMMENTS), clock, wire.topics());
+        this.collections = new CollectionsPart(estate.database(Parts.COLLECTIONS), clock);
+
+        // time: a tick moves the clock, lets out what was waiting for it, and runs the schedule —
+        // identity gives up on a deletion the portal has not answered in time, whatever the design
+        onSchedule.add(() -> identity.runner().run(identity.compensateOverduePurges(), null));
+        wire.consume(TIME, Wire.CLOCK, post -> {
+            clock.advance(TICK);
+            wire.releaseDue();
+            onSchedule.forEach(Runnable::run);
+        });
 
         CommentsDeletionParticipant threads = comments.deletionParticipant();
         CollectionsDeletionParticipant pointers = collections.deletionParticipant();
@@ -130,6 +156,11 @@ public final class World {
                 CommentsDeleted.of(deleted.memeId(), deleted.commentIds()).ifPresent(pointers::handle);
             }
         });
+    }
+
+    /** A job a design runs on a schedule, such as its coordinator's sweeper: run on every tick, after identity's. */
+    public void everyTick(Runnable job) {
+        onSchedule.add(job);
     }
 
     /** The background of specs-2, written outside any transaction. */
@@ -245,6 +276,15 @@ public final class World {
      */
     public static String idOf(String name) {
         return UUID.nameUUIDFromBytes(("content:" + name).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    public AdjustableClock clock() {
+        return clock;
+    }
+
+    /** The meme alice tries to take down while a closure has it hidden. */
+    public static String firstMemeOfAlice() {
+        return memeOfAlice(1);
     }
 
     public Estate estate() {

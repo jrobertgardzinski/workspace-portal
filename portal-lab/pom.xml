@@ -181,6 +181,20 @@
         <!-- the participants: each part's side of the closure saga and of a meme's cascade, below
              application, where they take their commands as records -->
         <dependency>
+            <!-- the author's takedown, which a closure can meet half-way (stage 5) -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>memes-orchestration</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- the clock every time-dependent scenario takes, moved by the run's ticks (stage 5) -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>adjustable-clock</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>memes_account-closure</artifactId>
             <version>1.0.0-SNAPSHOT</version>
