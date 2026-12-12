@@ -172,8 +172,8 @@ na częściach-zabawkach. Żaden istniejący moduł nie odpowiada na pytanie lab
    nie zachodzi, więc warunki:
    - kolejność ogłoszeń COMMENTS_DELETED zależy od soli JVM (`Map.copyOf` w
      `PurgeUserComments.Purged`): przed etapem 2 poprawka w `comments-usecase` (portal) albo zasiew
-     z komentarzami odchodzącego pod jednym memem (rekomendacja: poprawka; zasiew ukryłby
-     niedeterminizm, który ma też produkcja);
+     z komentarzami odchodzącego pod jednym memem. **Postanowione 12.12: poprawka** (zasiew
+     ukryłby niedeterminizm, który ma też produkcja);
    - plik nie drukuje identyfikatorów sagi ani użytkownika (losowe UUID) i sortuje każdy zbiór;
    - kod laboratorium nie iteruje po `Set.of`, `Map.of` ani `Set.copyOf`.
 8. **Założenia o silniku są częścią wyniku.** Laboratorium wypisuje, czego projekt wymaga od bazy
