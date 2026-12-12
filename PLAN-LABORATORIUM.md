@@ -32,7 +32,8 @@
   repozytoriów in-memory, które cofają się razem. „Układ” mówi, które repozytoria dzielą jedną
   taką atrapę. Prawdziwej bazy nie ma; ta jest dopiero w testach infrastruktury i e2e.
 - Pilotaż nie wymaga żadnej zmiany w `shared`. Czas i pojedyncza dostawa też nie.
-- Decyzje przed etapem 1 zapadły 12.12 (§9). Następny krok: etap 1, po zgodzie właściciela.
+- Decyzje przed etapem 1 zapadły 12.12 (§9). Celem pilotażu jest B′: saga w kolejności obietnicy,
+  jedyna implementacja, która ma działać i w monolicie, i przy mikroserwisach.
 
 ---
 
@@ -345,7 +346,8 @@ wiadomości na grupę, kaskada okablowana, warunki odtwarzalności z §4.7 speł
   odtwarzalny; koszt A i B jest policzony; trzy reguły kleju tożsamości mają zielone testy.
 - Po tym etapie raport dla właściciela i decyzja o B′.
 
-**Etap 4 — projekt B′** (osobna decyzja). Nowe zdania i scenariusze z §5 jako kod laboratorium.
+**Etap 4 — projekt B′, cel pilotażu** (postanowione 12.12). Nowe zdania i scenariusze z §5 jako kod
+laboratorium.
 Koszt w tych samych jednostkach co A i B, z limitem rozmiaru z §8.
 - Kryterium: B′ dotrzymuje P1–P3 w każdym układzie przy obu kontraktach albo plik podaje świadka.
 - Wynik idzie do ADR. Przyjęcie B′ w produkcji zmienia ADR 0007 oraz javadoc `ContentPurge` i
@@ -423,7 +425,9 @@ Przed etapem 1. **Rozstrzygnięte 12.12:** właściciel przyjął wszystkie czte
 
 Później, każda przy swoim etapie:
 
-5. **B′:** czy laboratorium pisze sagę w kolejności obietnicy (rekomendacja: tak, po etapie 3).
+5. **B′:** czy laboratorium pisze sagę w kolejności obietnicy. **Postanowione 12.12: tak, B′ jest
+   celem pilotażu.** To jedyna implementacja `ContentPurge`, która ma dotrzymywać obietnicy w każdym
+   układzie, więc nie wymusza decyzji o architekturze; A jest tańszym uproszczeniem dla monolitu.
 6. **„Distributed” i 2PC:** trzeci projekt, czyli zatwierdzanie dwufazowe na atrapach, czy zapisany
    nie-cel (rekomendacja: nie w pilotażu; wymaga zmian w kicie).
 7. **„Każdy scenariusz dwa razy” w `account-closure-2`** (`shared/todo.md` §9.S): polityka
@@ -440,7 +444,8 @@ zadeklarowanym rodzaju w każdym układzie.
 
 ## 10. Pierwszy krok
 
-Etap 1, po zgodzie właściciela. Decyzje §9.1–4 zapadły 12.12.
+Etapy 1–4 po kolei, jeden po drugim (zgoda właściciela 12.12: „rób synchronicznie, jeden etap po
+drugim”). Etapy 5 i 6 wymagają osobnej zgody.
 
 ## 11. Co zmieniały rewizje
 
