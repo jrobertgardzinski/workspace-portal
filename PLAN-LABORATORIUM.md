@@ -28,6 +28,9 @@
   wzięte z tytułów `Rule:` w `specs-2`, sprawdzane po każdej dostawie wiadomości.
 - Pierwszy wynik jest znany z góry i ma wyjść **czerwony**: dzisiejsza saga niszczy treść bez
   czekania na usunięcie konta, a gdy konto odmówi, nikt nie każe przywracać. Potwierdzone w kodzie.
+- **Wszystko w pamięci.** „Baza” w tym planie to atrapa `FakeTransactions` z kitu: grupa
+  repozytoriów in-memory, które cofają się razem. „Układ” mówi, które repozytoria dzielą jedną
+  taką atrapę. Prawdziwej bazy nie ma; ta jest dopiero w testach infrastruktury i e2e.
 - Pilotaż nie wymaga żadnej zmiany w `shared`. Czas i pojedyncza dostawa też nie.
 - Przed etapem 1: cztery decyzje z §9, każda z rekomendacją.
 
