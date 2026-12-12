@@ -1,0 +1,76 @@
+# Zamknięcie konta: projekt × układ baz × kontrakt brokera × prawo.
+# Plik pisze ClosingAnAccountTest. Zmiana werdyktu czerwieni test; nowy wynik
+# zatwierdza -Dlab.approve=true.
+#
+# P1  The account goes last, and nothing is destroyed before it
+# P2  If the account cannot go, everything that was hidden comes back
+#
+# DOTRZYMUJE  w każdym z 100 ziaren i w obu przebiegach: konto odchodzi, konto odmawia
+#             (P2 tylko w drugim).
+# ŁAMIE       pierwszy świadek: przebieg, ziarno, co zaszło, komórka do powtórzenia
+#             (-Dtest=ClosingAnAccountTest#one_cell -Dlab.cell=...).
+# ODMOWA      projekt otworzył transakcję w drugiej bazie i Estate jej odmówiło:
+#             w tym układzie projektu nie da się wdrożyć.
+#
+# Układ: każda para klamer to jedna baza i części, które w niej leżą.
+
+A  1   {identity} {memes} {comments} {collections}  AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  1   {identity} {memes} {comments} {collections}  AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  1   {identity} {memes} {comments} {collections}  AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  1   {identity} {memes} {comments} {collections}  AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  2   {identity, memes} {comments} {collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  2   {identity, memes} {comments} {collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  2   {identity, memes} {comments} {collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  2   {identity, memes} {comments} {collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  3   {memes} {identity, comments} {collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  3   {memes} {identity, comments} {collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  3   {memes} {identity, comments} {collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  3   {memes} {identity, comments} {collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  4   {memes} {comments} {identity, collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  4   {memes} {comments} {identity, collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  4   {memes} {comments} {identity, collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  4   {memes} {comments} {identity, collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  5   {identity} {memes, comments} {collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  5   {identity} {memes, comments} {collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  5   {identity} {memes, comments} {collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  5   {identity} {memes, comments} {collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  6   {identity, memes, comments} {collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  6   {identity, memes, comments} {collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  6   {identity, memes, comments} {collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  6   {identity, memes, comments} {collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  7   {memes, comments} {identity, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  7   {memes, comments} {identity, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  7   {memes, comments} {identity, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  7   {memes, comments} {identity, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  8   {identity} {comments} {memes, collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  8   {identity} {comments} {memes, collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  8   {identity} {comments} {memes, collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  8   {identity} {comments} {memes, collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  9   {identity, comments} {memes, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  9   {identity, comments} {memes, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  9   {identity, comments} {memes, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  9   {identity, comments} {memes, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  10  {comments} {identity, memes, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  10  {comments} {identity, memes, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  10  {comments} {identity, memes, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  10  {comments} {identity, memes, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  11  {identity} {memes} {comments, collections}   AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  11  {identity} {memes} {comments, collections}   AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  11  {identity} {memes} {comments, collections}   AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  11  {identity} {memes} {comments, collections}   AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  12  {identity, memes} {comments, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  12  {identity, memes} {comments, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  12  {identity, memes} {comments, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  12  {identity, memes} {comments, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  13  {memes} {identity, comments, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  13  {memes} {identity, comments, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  13  {memes} {identity, comments, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  13  {memes} {identity, comments, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  14  {identity} {memes, comments, collections}    AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A  14  {identity} {memes, comments, collections}    AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A  14  {identity} {memes, comments, collections}    AT_LEAST_ONCE/NONE     P1  ODMOWA
+A  14  {identity} {memes, comments, collections}    AT_LEAST_ONCE/NONE     P2  ODMOWA
+A  15  {identity, memes, comments, collections}     AT_LEAST_ONCE/PER_KEY  P1  DOTRZYMUJE
+A  15  {identity, memes, comments, collections}     AT_LEAST_ONCE/PER_KEY  P2  DOTRZYMUJE
+A  15  {identity, memes, comments, collections}     AT_LEAST_ONCE/NONE     P1  DOTRZYMUJE
+A  15  {identity, memes, comments, collections}     AT_LEAST_ONCE/NONE     P2  DOTRZYMUJE

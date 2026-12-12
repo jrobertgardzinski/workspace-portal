@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.jrobertgardzinski</groupId>
+    <artifactId>portal-lab</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <!--
+      The laboratory of architectures (../PLAN-LABORATORIUM.md): every bounded context up to and
+      including its orchestration layer, on in-memory fakes, so that the designs of a process that
+      crosses contexts can be compared in every arrangement of databases BEFORE an architecture is
+      chosen.
+
+      THIS MODULE SHIPS NOTHING. A design here is an implementation of a port the product already
+      has (for closing an account: security's ContentPurge); a promise is a law taken from a Rule
+      of ../specs-2, checked in every arrangement Estate can produce; the product is a versioned
+      file of outcomes (outcomes/).
+
+      The boundary is the point: nothing at or above *-application, no framework, no JSON, no
+      driver, no broker client. The Enforcer rule below lists what is banned, read from the
+      dependency tree rather than from a name pattern: the shared infrastructure-* libraries keep
+      their frameworks in provided scope, which is not transitive, so only their own names stop
+      them.
+
+      No parent: workspace-portal is a pure aggregator, so the versions below are this module's own
+      (the same ones account-closure-2 pins).
+    -->
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <junit.version>5.14.2</junit.version>
+        <compiler-plugin.version>3.15.0</compiler-plugin.version>
+        <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <enforcer-plugin.version>3.6.3</enforcer-plugin.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- identity: the scenario that starts a closure, the use cases under it, and the fakes of
+             every repository they write -->
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-orchestration</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-usecase</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-usecase</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- AccountDeletionConfig: whether identity waits for the portal or deletes at once -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>security-config</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>email-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>user-id</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- a registered User carries a password hash; nothing here checks one -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>password-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- the three content parts: ports and fakes from *-domain, use cases from *-usecase -->
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>memes-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>memes-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>memes-usecase</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>comments-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>comments-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>comments-usecase</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>collections-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>collections-domain</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>collections-usecase</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- the rule a closure erases by, built from its records directly -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>purge-rule</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- the kernel and its simulation kit: Estate, the fakes' tables, the outbox -->
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>orchestration-test</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+            <exclusions>
+                <!-- the kit's starter serves its contract tests, which nothing here extends -->
+                <exclusion>
+                    <groupId>com.jrobertgardzinski</groupId>
+                    <artifactId>unit-test-starter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>${compiler-plugin.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${surefire-plugin.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>${enforcer-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>the-lab-stops-at-orchestration</id>
+                        <goals><goal>enforce</goal></goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <!-- frameworks, JSON, drivers, broker clients, containers -->
+                                        <exclude>io.helidon*</exclude>
+                                        <exclude>io.micronaut*</exclude>
+                                        <exclude>org.springframework*</exclude>
+                                        <exclude>io.quarkus*</exclude>
+                                        <exclude>com.fasterxml.jackson*</exclude>
+                                        <exclude>org.apache.kafka*</exclude>
+                                        <exclude>org.postgresql</exclude>
+                                        <exclude>com.h2database</exclude>
+                                        <exclude>org.testcontainers</exclude>
+                                        <!-- the layers above orchestration, and the shared
+                                             infrastructure libraries, whose frameworks are in
+                                             provided scope and so invisible to the bans above -->
+                                        <exclude>com.jrobertgardzinski:*-application</exclude>
+                                        <exclude>com.jrobertgardzinski:*-infrastructure</exclude>
+                                        <exclude>com.jrobertgardzinski:infrastructure-*</exclude>
+                                        <exclude>com.jrobertgardzinski:transactional-outbox</exclude>
+                                    </excludes>
+                                    <message>The lab stops at orchestration: nothing above it, no framework, no JSON, no driver.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -311,6 +311,21 @@ Każdy etap zatwierdza właściciel. Zielony wynik nie jest kryterium żadnego z
   `account-closure-2` i `portal-specs`.
 - Przerywamy, jeśli `StartAccountDeletion` nie da się złożyć poniżej application bez zmiany w
   `shared`. Weryfikacja z 12.12 mówi, że da się.
+- **Wynik 12.12: zrobiony.**
+  - A dotrzymuje P1 i P2 w jednym układzie z 15 (wszystko w jednej bazie), w 14 ODMOWA, przy obu
+    kontraktach. Zgodnie z tabelą oczekiwań. Plik: `portal-lab/outcomes/closing-an-account.outcomes`.
+  - Obie kontrole szczelności zielone. Kontrole praw: projekt, który niszczy i połyka odmowę konta,
+    łamie P1; projekt, który tylko ukrywa i połyka odmowę, łamie samo P2; projekt, który nic nie
+    robi, daje błąd pustego przebiegu, a nie werdykt.
+  - Enforcer czerwony na dopisanym `comments-application`, pom przywrócony.
+  - Plik wyników identyczny co do bajta w dwóch uruchomieniach.
+  - Czas: testy laboratorium 1,0 s według raportu surefire (macierz 0,84 s: 6000 przebiegów);
+    pętla `./mvnw -o -pl portal-lab -am test` z korzenia portalu 10,5 s ściany.
+  - Zero zmian w `shared`, `account-closure-2` i `portal-specs`.
+  - Odstępstwa i doprecyzowania: zasiew ma ponad tło `specs-2` głosy alice (na memie i komentarzu
+    boba), żeby „zniszczone” obejmowało głosy. Kaskada nie jest okablowana: MEME_DELETED i
+    COMMENTS_DELETED trafiają do brokera, nikt ich nie słucha (etap 2). Opakowania konsumenta
+    jeszcze nie ma, bo nie ma konsumentów. Koszt A liczy etap 3.
 
 **Etap 2 — projekt B na czterech częściach, punkt kontrolny.** Offboarding i trzech uczestników,
 tożsamość grana ręcznie, jak w `ClosureEstate`, ale na portach zamiast routera. Jedna kopia

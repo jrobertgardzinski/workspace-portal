@@ -38,6 +38,9 @@
         <!-- not a service either: the runner for ../specs-2, the same promises stated BEFORE the
              decision portal-specs assumes — it drives *-domain and *-usecase and nothing above them -->
         <module>account-closure-2</module>
+        <!-- not a service: the laboratory of architectures (../PLAN-LABORATORIUM.md) — every
+             context up to orchestration, designs compared in every arrangement of databases -->
+        <module>portal-lab</module>
         <!-- microservice-image (the PNG->WebP encoder) is Python — no reactor seat -->
     </modules>
 
