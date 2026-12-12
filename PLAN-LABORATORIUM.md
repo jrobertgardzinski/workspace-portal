@@ -32,7 +32,7 @@
   repozytoriów in-memory, które cofają się razem. „Układ” mówi, które repozytoria dzielą jedną
   taką atrapę. Prawdziwej bazy nie ma; ta jest dopiero w testach infrastruktury i e2e.
 - Pilotaż nie wymaga żadnej zmiany w `shared`. Czas i pojedyncza dostawa też nie.
-- Przed etapem 1: cztery decyzje z §9, każda z rekomendacją.
+- Decyzje przed etapem 1 zapadły 12.12 (§9). Następny krok: etap 1, po zgodzie właściciela.
 
 ---
 
@@ -172,7 +172,8 @@ na częściach-zabawkach. Żaden istniejący moduł nie odpowiada na pytanie lab
    nie zachodzi, więc warunki:
    - kolejność ogłoszeń COMMENTS_DELETED zależy od soli JVM (`Map.copyOf` w
      `PurgeUserComments.Purged`): przed etapem 2 poprawka w `comments-usecase` (portal) albo zasiew
-     z komentarzami odchodzącego pod jednym memem;
+     z komentarzami odchodzącego pod jednym memem (rekomendacja: poprawka; zasiew ukryłby
+     niedeterminizm, który ma też produkcja);
    - plik nie drukuje identyfikatorów sagi ani użytkownika (losowe UUID) i sortuje każdy zbiór;
    - kod laboratorium nie iteruje po `Set.of`, `Map.of` ani `Set.copyOf`.
 8. **Założenia o silniku są częścią wyniku.** Laboratorium wypisuje, czego projekt wymaga od bazy
@@ -288,8 +289,7 @@ Pożegnanie przez outbox liczy się do kosztu A.
 
 Każdy etap zatwierdza właściciel. Zielony wynik nie jest kryterium żadnego z nich.
 
-**Etap 0 — weryfikacja i decyzje.** Weryfikacja w kodzie zrobiona 12.12 (§11). Zostają
-odpowiedzi na §9.1–4. Bez kodu.
+**Etap 0 — weryfikacja i decyzje.** Zrobiony 12.12: weryfikacja w kodzie (§11) i decyzje §9.1–4.
 
 **Etap 1 — szkielet i projekt A.** Nowy moduł, reguła Enforcera, świat czterech części na
 `Estate`, projekt A, prawa P1 i P2, awaria „konto odmawia”.
@@ -327,7 +327,8 @@ wiadomości na grupę, kaskada okablowana, warunki odtwarzalności z §4.7 speł
     źródło × typ, brak id, `sagaId` pusty albo zepsuty, polityka ponad 8 KiB, `initiatedBy`,
     ścieżka kompensacji. Laboratorium nie może zależeć od `offboarding-application`, więc test żyje
     w `portal-specs` (laboratorium publikuje klej jako test-jar) albo wejścia i wyjścia są wspólnym
-    plikiem danych sprawdzanym po obu stronach. Wybór przy etapie 2.
+    plikiem danych sprawdzanym po obu stronach. Rekomendacja: test w `portal-specs`, bo porównuje
+    prawdziwy `EventsRouter` z prawdziwym klejem, bez trzeciego zapisu tych samych przypadków.
 - Przerywamy, jeśli różnicy nie da się wyjaśnić. Znaczy to, że drut laboratorium rozjechał się z
   produkcyjnym, i decyzja o granicy (§9.2) wraca do właściciela.
 
@@ -406,7 +407,8 @@ To zostaje testom infrastruktury, `portal-specs` i e2e.
 
 ## 9. Decyzje do właściciela
 
-Przed etapem 1:
+Przed etapem 1. **Rozstrzygnięte 12.12:** właściciel przyjął wszystkie cztery rekomendacje
+(„zdaję się na ciebie”).
 
 1. **Forma: nowy moduł obok** (rekomendacja) zamiast `git mv account-closure-2`. Zmiana nazwy
    odwróciłaby zapisane werdykty z `portal/todo.md`: „Napędza TYLKO `*-domain` + `*-usecase`. […]
@@ -433,11 +435,12 @@ Później, każda przy swoim etapie:
    mapowaniem).
 
 Ten plan nie rozstrzyga pytania o jawne rodzaje scenariuszy (`AllOrNothing`, `StepByStep`,
-`ReadOnly`).
+`ReadOnly`). Rekomendacja: wrócić do niego po pilotażu, bo pilotaż pokaże, co `Estate` mówi o
+zadeklarowanym rodzaju w każdym układzie.
 
 ## 10. Pierwszy krok
 
-Odpowiedzi na §9.1–4, potem etap 1.
+Etap 1, po zgodzie właściciela. Decyzje §9.1–4 zapadły 12.12.
 
 ## 11. Co zmieniały rewizje
 
