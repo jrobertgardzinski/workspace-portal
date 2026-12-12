@@ -8,6 +8,7 @@ import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.comments.domain.Comment;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,9 @@ public class PurgeUserComments {
      * What the closure destroyed, keyed the way COMMENTS_DELETED is keyed. Empty when the rule kept
      * everything, or when the second delivery of an ERASE found nothing left reserved.
      *
-     * @param deletedByMeme the deleted comments' ids, per meme whose thread they hung under
+     * @param deletedByMeme the deleted comments' ids, per meme whose thread they hung under, in the
+     *                      order the threads were met: one COMMENTS_DELETED goes out per entry, so
+     *                      this order is the order of the announcements
      */
     public record Purged(Map<String, List<String>> deletedByMeme) {
 
@@ -62,7 +65,9 @@ public class PurgeUserComments {
         public static final Purged NOTHING = new Purged(Map.of());
 
         public Purged {
-            deletedByMeme = Map.copyOf(deletedByMeme);
+            // not Map.copyOf: its iteration order depends on the JVM's salt, so the same closure
+            // announced its threads in a different order on every run
+            deletedByMeme = Collections.unmodifiableMap(new LinkedHashMap<>(deletedByMeme));
         }
 
         public int count() {

@@ -142,6 +142,22 @@ class PurgeAndCascadeTest {
     }
 
     @Test
+    @DisplayName("what a closure destroyed is reported thread by thread, in the order the threads were met")
+    void the_report_keeps_the_order_of_the_threads() {
+        List<String> memes = List.of("m9", "m1", "m5", "m3", "m7", "m2", "m8", "m4", "m6");
+        for (String meme : memes) {
+            comments.add(new Comment("under-" + meme, meme, Optional.of(LEAVER), "words", CommentStatus.ACTIVE, null));
+        }
+        mark.execute(LEAVER);
+
+        PurgeUserComments.Purged purged = new PurgeUserComments(repository, erasure, commentVotes, new PurgeRule.Delete())
+                .execute(LEAVER, Optional.empty());
+
+        // one COMMENTS_DELETED per thread goes out in this order, so it must not depend on the JVM
+        assertEquals(memes, List.copyOf(purged.deletedByMeme().keySet()));
+    }
+
+    @Test
     @DisplayName("a closure that arrives without a mark erases nothing")
     void the_closure_only_acts_on_what_the_mark_reserved() {
         comments.add(new Comment("never-marked", "m1", Optional.of(LEAVER), "untouched", CommentStatus.ACTIVE, null));
