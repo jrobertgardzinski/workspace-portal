@@ -426,6 +426,41 @@ Koszt w tych samych jednostkach co A i B, z limitem rozmiaru z §8.
 - Kryterium: B′ dotrzymuje P1–P3 w każdym układzie przy obu kontraktach albo plik podaje świadka.
 - Wynik idzie do ADR. Przyjęcie B′ w produkcji zmienia ADR 0007 oraz javadoc `ContentPurge` i
   `StartAccountDeletion`, czyli `shared`.
+- **Wynik 12.12: zrobiony.**
+  - B′ w laboratorium (`DesignBPrime`, 264 linie, 179 bez komentarzy). Uczestnicy i przypadki
+    użycia pochodzą z B. Nowe są:
+    - trzy zdania: `ContentHidden`, `AccountGone`, `AccountStays`;
+    - trzy scenariusze offboardingu: otwarcie, zapis potwierdzenia, decyzja;
+    - dwa scenariusze tożsamości: usuń konto, zachowaj konto;
+    - tabela losu konta na sprawę.
+  - Dwie reguły:
+    - Tożsamość odpowiada losem konta po swoim kroku. Odmowa cofa usunięcie, więc drugi krok
+      (z tym samym id wiadomości) odblokowuje konto i mówi „zostało”.
+    - Potwierdzenie ukrycia, które przyjdzie po znanym losie, oznacza, że część ukryła treść
+      jeszcze raz (spóźnione MARK). Dostaje więc los jeszcze raz: RESTORE albo ERASE.
+  - Macierz: B′ DOTRZYMUJE P1, P2 i P3 w 52 z 52 układów przy obu kontraktach. Wiersze A i B bez
+    zmian.
+  - Przeciw pustej zieleni (`DesignBPrimeTest`, monolit i mikroserwisy, oba kontrakty, 100 ziaren):
+    - po odejściu konta treść odchodzącego znika w każdym przebiegu;
+    - przy odmowie treść była ukryta i wróciła;
+    - w części przebiegów spóźnione MARK ukryło treść ponownie, a druga reguła ją przywróciła;
+    - bez którejkolwiek z dwóch reguł jest świadek złamania P2.
+  - Koszt: 12–45 wiadomości (B: 11–27), te same 7 tematów, jedna nowa tabela. Nowe zdania i
+    scenariusze są wypisane w pliku wyników.
+  - Czego wynik nie pokazuje:
+    - zegarów (etap 5): wyścigu z 12-minutową kompensacją tożsamości i ze sweeperem offboardingu;
+    - że reguła pierwsza kończy zamknięcie przy pierwszym wyjątku, także przejściowym, więc
+      użytkownik musi poprosić jeszcze raz;
+    - pozostałych czterech reguł z `closing-an-account.feature`;
+    - zamknięć przez administratora z polityką.
+  - Czas:
+    - testy laboratorium 16,8 s według surefire, z czego macierz 14,0 s;
+    - pętla razem z testem porównawczym 21,3 s.
+  - Plik wyników jest identyczny w dwóch przebiegach.
+  - Rozmiar laboratorium: 3373 linie, 2073 bez komentarzy i pustych.
+  - Zmiany poza laboratorium: brak.
+  - Dalej: ADR i zmiana w `shared` (kontrakt portów) czekają na decyzję właściciela. Etapy 5 i 6
+    wymagają osobnego „tak”.
 
 **Etap 5 — czas** (osobna decyzja). `AdjustableClock` w każdym scenariuszu zależnym od czasu. Oba
 sweepery (`SweepOverdueSagas`, `CompensateOverduePurges`) to scenariusze `AllOrNothing`, które

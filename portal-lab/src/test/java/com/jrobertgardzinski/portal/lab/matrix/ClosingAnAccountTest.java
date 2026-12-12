@@ -3,6 +3,7 @@ package com.jrobertgardzinski.portal.lab.matrix;
 import com.jrobertgardzinski.orchestration.test.Estate;
 import com.jrobertgardzinski.portal.lab.design.DesignA;
 import com.jrobertgardzinski.portal.lab.design.DesignB;
+import com.jrobertgardzinski.portal.lab.design.DesignBPrime;
 import com.jrobertgardzinski.portal.lab.laws.Law;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.Snapshot;
@@ -69,7 +70,21 @@ class ClosingAnAccountTest {
                     "tabele: sagi usunięcia (tożsamość), sprawy offboardingu, skrzynka tożsamości,"
                             + " outboxy w tożsamości, offboardingu, memes i comments",
                     "zegary (etap 5): offboarding 120 s × 4 próby, tożsamość kompensuje po 12 min,"
-                            + " uczestnicy 90 s ponowień i alarm po 30 min")));
+                            + " uczestnicy 90 s ponowień i alarm po 30 min")),
+            new Design(DesignBPrime.NAME,
+                    List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS, Parts.OFFBOARDING),
+                    DesignBPrime::closing, List.of(
+                    "nowe zdania: ContentHidden (offboarding → tożsamość), AccountGone i AccountStays"
+                            + " (tożsamość → offboarding); nie ma ich w ClosureMessages, ClosureAnnouncer"
+                            + " ani SagaAnnouncer",
+                    "scenariusze: StartAccountDeletion i BeginAccountDeletion jak w B; nowe po stronie"
+                            + " offboardingu: otwarcie (bez MARK, gdy los konta znany), zapis potwierdzenia"
+                            + " (ostatnie ogłasza ukrycie; spóźnione słyszy los jeszcze raz), decyzja (los"
+                            + " → ERASE albo RESTORE); nowe po stronie tożsamości: usuń konto, zachowaj konto"
+                            + " (gdy usunięcie odmówi); uczestnicy i przypadki użycia jak w B",
+                    "porty i adaptery: jak w B, plus nowe zdania w porcie tożsamości i offboardingu",
+                    "tabele: jak w B, plus los konta na sprawę w offboardingu",
+                    "zegary: jak w B (etap 5)")));
 
     @Test
     @DisplayName("every design has a verdict in every arrangement, and they are the approved ones")

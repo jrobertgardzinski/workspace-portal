@@ -16,24 +16,30 @@
 # Układ: każda para klamer to jedna baza i części, które w niej leżą. Układy o tym
 # samym werdykcie są zwinięte w jeden wiersz; świadek pochodzi z pierwszego z nich.
 
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P1  DOTRZYMUJE
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P2  DOTRZYMUJE
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P3  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P3  DOTRZYMUJE
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P1  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P1  DOTRZYMUJE
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P2  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P2  DOTRZYMUJE
-A  1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P3  ODMOWA
-A  15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P3  DOTRZYMUJE
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P1  ŁAMIE — konto odchodzi, ziarno 0: konto jest, a zniszczono: 4 z 4 referencji [-Dlab.cell=B/1/AT_LEAST_ONCE_PER_KEY/NONE/0]
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P2  ŁAMIE — konto odmawia, ziarno 0: konto odmówiło, a nie wróciło: konto zostało zablokowane, widocznych memów 0 zamiast 2, widocznych komentarzy 0 zamiast 3, widocznych referencji 0 zamiast 4, głosów 0 zamiast 2 [-Dlab.cell=B/1/AT_LEAST_ONCE_PER_KEY/ACCOUNT_REFUSES/0]
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P3  DOTRZYMUJE
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P1  ŁAMIE — konto odchodzi, ziarno 0: konto jest, a zniszczono: 4 z 4 referencji [-Dlab.cell=B/1/AT_LEAST_ONCE_NO_ORDER/NONE/0]
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P2  ŁAMIE — konto odmawia, ziarno 0: konto odmówiło, a nie wróciło: konto zostało zablokowane, widocznych memów 0 zamiast 2, widocznych komentarzy 0 zamiast 3, widocznych referencji 0 zamiast 4, głosów 0 zamiast 2 [-Dlab.cell=B/1/AT_LEAST_ONCE_NO_ORDER/ACCOUNT_REFUSES/0]
-B  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P3  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P1  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P1  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P2  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P2  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/PER_KEY  P3  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/PER_KEY  P3  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P1  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P1  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P2  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P2  DOTRZYMUJE
+A   1–14  (14 z 15 układów)                         AT_LEAST_ONCE/NONE     P3  ODMOWA
+A   15    {identity, memes, comments, collections}  AT_LEAST_ONCE/NONE     P3  DOTRZYMUJE
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P1  ŁAMIE — konto odchodzi, ziarno 0: konto jest, a zniszczono: 4 z 4 referencji [-Dlab.cell=B/1/AT_LEAST_ONCE_PER_KEY/NONE/0]
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P2  ŁAMIE — konto odmawia, ziarno 0: konto odmówiło, a nie wróciło: konto zostało zablokowane, widocznych memów 0 zamiast 2, widocznych komentarzy 0 zamiast 3, widocznych referencji 0 zamiast 4, głosów 0 zamiast 2 [-Dlab.cell=B/1/AT_LEAST_ONCE_PER_KEY/ACCOUNT_REFUSES/0]
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P3  DOTRZYMUJE
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P1  ŁAMIE — konto odchodzi, ziarno 0: konto jest, a zniszczono: 4 z 4 referencji [-Dlab.cell=B/1/AT_LEAST_ONCE_NO_ORDER/NONE/0]
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P2  ŁAMIE — konto odmawia, ziarno 0: konto odmówiło, a nie wróciło: konto zostało zablokowane, widocznych memów 0 zamiast 2, widocznych komentarzy 0 zamiast 3, widocznych referencji 0 zamiast 4, głosów 0 zamiast 2 [-Dlab.cell=B/1/AT_LEAST_ONCE_NO_ORDER/ACCOUNT_REFUSES/0]
+B   1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P3  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P1  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P2  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/PER_KEY  P3  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P1  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P2  DOTRZYMUJE
+B′  1–52  (52 z 52 układów)                         AT_LEAST_ONCE/NONE     P3  DOTRZYMUJE
 
 # Koszt w ruchomych częściach produkcji
 
@@ -51,3 +57,11 @@ B, 5 części, 52 układów
   porty i adaptery: ContentPurge (adapter nad BeginAccountDeletion), ClosureAnnouncer (fakt, pożegnanie, przeprosiny), SagaAnnouncer (6 metod), ClosureConfirmations (memes, comments); klej bez portu: EventsRouter, OffboardingOutcomeListener, czytniki komend u trzech uczestników, potwierdzenie collections w konsumencie
   tabele: sagi usunięcia (tożsamość), sprawy offboardingu, skrzynka tożsamości, outboxy w tożsamości, offboardingu, memes i comments
   zegary (etap 5): offboarding 120 s × 4 próby, tożsamość kompensuje po 12 min, uczestnicy 90 s ponowień i alarm po 30 min
+B′, 5 części, 52 układów
+  wiadomości na jedno zamknięcie: 12–45 (ponowne dostawy), gdy konto odchodzi i Estate nie odmawia
+  tematy: comments-events, content-commands, mail, memes-events, offboarding-events, security-events, usercollections-events
+  nowe zdania: ContentHidden (offboarding → tożsamość), AccountGone i AccountStays (tożsamość → offboarding); nie ma ich w ClosureMessages, ClosureAnnouncer ani SagaAnnouncer
+  scenariusze: StartAccountDeletion i BeginAccountDeletion jak w B; nowe po stronie offboardingu: otwarcie (bez MARK, gdy los konta znany), zapis potwierdzenia (ostatnie ogłasza ukrycie; spóźnione słyszy los jeszcze raz), decyzja (los → ERASE albo RESTORE); nowe po stronie tożsamości: usuń konto, zachowaj konto (gdy usunięcie odmówi); uczestnicy i przypadki użycia jak w B
+  porty i adaptery: jak w B, plus nowe zdania w porcie tożsamości i offboardingu
+  tabele: jak w B, plus los konta na sprawę w offboardingu
+  zegary: jak w B (etap 5)

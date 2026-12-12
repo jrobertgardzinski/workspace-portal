@@ -66,4 +66,21 @@ public sealed interface Message {
     /** Comments: these comments under a meme are gone ({@code COMMENTS_DELETED}). */
     record CommentsDeleted(String memeId, List<String> commentIds) implements Message {
     }
+
+    /**
+     * Design B′, offboarding to identity: every part has hidden the leaver's share and nothing is
+     * destroyed yet. Not in {@code ClosureMessages}: B′ is the lab's, and this is one of its new
+     * sentences (plan §5). The id is derived from the case, so a re-announcement is the same message.
+     */
+    record ContentHidden(String id, String caseId, String email, String securitySagaId, String userId)
+            implements Message {
+    }
+
+    /** Design B′, identity to offboarding: the account is gone, so the content may go too. */
+    record AccountGone(String caseId, String userId) implements Message {
+    }
+
+    /** Design B′, identity to offboarding: the account stayed, so everything hidden comes back. */
+    record AccountStays(String caseId, String userId) implements Message {
+    }
 }

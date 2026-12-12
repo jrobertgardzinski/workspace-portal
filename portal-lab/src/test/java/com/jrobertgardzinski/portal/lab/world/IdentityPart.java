@@ -27,6 +27,7 @@ import com.jrobertgardzinski.security.orchestration.account.CompensatePurge;
 import com.jrobertgardzinski.security.orchestration.account.CompletePurge;
 import com.jrobertgardzinski.security.orchestration.account.StartAccountDeletion;
 import com.jrobertgardzinski.security.usecase.account.BeginAccountDeletion;
+import com.jrobertgardzinski.security.usecase.account.ClosureAnnouncer;
 import com.jrobertgardzinski.security.usecase.account.CloseAccount;
 import com.jrobertgardzinski.security.usecase.account.ContentPurge;
 import com.jrobertgardzinski.security.usecase.account.DeleteAccount;
@@ -135,6 +136,16 @@ public final class IdentityPart {
 
     public FakeTransactions database() {
         return database;
+    }
+
+    /** The product's deletion of an account and what hangs on it. */
+    public DeleteAccount deleteAccount() {
+        return deleteAccount;
+    }
+
+    /** Security's goodbye and apology, through its outbox. */
+    public ClosureAnnouncer closureAnnouncer() {
+        return announcer;
     }
 
     /** Security's own record of the deletions it began. */

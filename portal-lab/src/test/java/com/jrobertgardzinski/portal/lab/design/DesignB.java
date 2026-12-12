@@ -88,20 +88,7 @@ public final class DesignB {
         wire.consume(Parts.OFFBOARDING, Wire.COMMENTS_EVENTS, post -> glue.handle(Parts.COMMENTS, post.message()));
         wire.consume(Parts.OFFBOARDING, Wire.COLLECTIONS_EVENTS, post -> glue.handle(Parts.COLLECTIONS, post.message()));
 
-        // ---- the participants: each reads the command as its deployed listener does
-        MemesClosureParticipant memes = world.memes().closureParticipant();
-        wire.consume(Parts.MEMES, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.MEMES, post).ifPresent(memes::handle));
-        CommentsClosureParticipant comments = world.comments().closureParticipant();
-        wire.consume(Parts.COMMENTS, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.COMMENTS, post).ifPresent(comments::handle));
-        CollectionsClosureParticipant collections = world.collections().closureParticipant();
-        wire.consume(Parts.COLLECTIONS, Wire.CONTENT_COMMANDS, post -> commandFor(null, post).ifPresent(command -> {
-            // no outbox, so the word goes out after the work, from the consumer: a mark that
-            // committed with its word unsent is redelivered and re-marked (PurgeCommandsConsumer)
-            if (collections.handle(command) instanceof ClosureOutcome.Reserved(int reserved)) {
-                wire.topics().enqueue(new Wire.Post(Wire.COLLECTIONS_EVENTS, command.sagaId(),
-                        new Message.Confirmation(command.sagaId(), command.userId().toString(), reserved)));
-            }
-        }));
+        participantsReadCommands(world);
 
         // ---- identity: it settles its deletion on the verdict, once per message id, on a runner
         // with an inbox in its own database — or, played by hand, it only listens
@@ -181,6 +168,26 @@ public final class DesignB {
     /** The type of every verdict identity was given, duplicates included. */
     public List<String> verdicts() {
         return heardByIdentity.stream().map(Message.Verdict::type).toList();
+    }
+
+    /**
+     * The participants, each reading the command as its deployed listener does: the same three for
+     * B and B′, which differ only in who commands what, and when.
+     */
+    static void participantsReadCommands(World world) {
+        MemesClosureParticipant memes = world.memes().closureParticipant();
+        world.wire().consume(Parts.MEMES, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.MEMES, post).ifPresent(memes::handle));
+        CommentsClosureParticipant comments = world.comments().closureParticipant();
+        world.wire().consume(Parts.COMMENTS, Wire.CONTENT_COMMANDS, post -> commandFor(Parts.COMMENTS, post).ifPresent(comments::handle));
+        CollectionsClosureParticipant collections = world.collections().closureParticipant();
+        world.wire().consume(Parts.COLLECTIONS, Wire.CONTENT_COMMANDS, post -> commandFor(null, post).ifPresent(command -> {
+            // no outbox, so the word goes out after the work, from the consumer: a mark that
+            // committed with its word unsent is redelivered and re-marked (PurgeCommandsConsumer)
+            if (collections.handle(command) instanceof ClosureOutcome.Reserved(int reserved)) {
+                world.wire().topics().enqueue(new Wire.Post(Wire.COLLECTIONS_EVENTS, command.sagaId(),
+                        new Message.Confirmation(command.sagaId(), command.userId().toString(), reserved)));
+            }
+        }));
     }
 
     /**
