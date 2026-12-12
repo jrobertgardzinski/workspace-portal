@@ -14,12 +14,16 @@ import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.InMemoryInbox;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
 import com.jrobertgardzinski.portal.lab.world.Message;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.Wire;
 import com.jrobertgardzinski.portal.lab.world.World;
+import com.jrobertgardzinski.security.usecase.account.ContentPurge;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -37,8 +41,12 @@ import java.util.function.UnaryOperator;
  * lab's own glue ({@link OffboardingGlue}, {@link SagaAnnouncerOnRecords}, and the participants'
  * readers here).
  *
- * <p>Stage 2 plays identity by hand, as portal-specs' {@code ClosureEstate} does: the caller
- * announces the fact ({@link #identityClosesTheAccountOf}) and reads the verdicts identity was given
+ * <p>Identity is in play ({@link #closing}, stage 3): the product's ContentPurge for B is
+ * {@code AccountDeletionOrchestrator}, package-private in security-infrastructure, so the lab's is
+ * the same few lines over {@code BeginAccountDeletion} with the portal awaited; the verdict comes
+ * back through {@link IdentityGlue}. Or identity is played by hand, as portal-specs'
+ * {@code ClosureEstate} plays it (stage 2's checkpoint): the caller announces the fact
+ * ({@link #identityClosesTheAccountOf}) and reads the verdicts identity was given
  * ({@link #verdicts()}).
  */
 public final class DesignB {
@@ -54,8 +62,11 @@ public final class DesignB {
     private final World world;
     private final FakeSagaStore sagas;
     private final List<Message.Verdict> heardByIdentity = new ArrayList<>();
+    private final List<Object> identityAnswered = new ArrayList<>();
+    private final InMemoryInbox inbox;
 
-    private DesignB(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
+    private DesignB(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn,
+                    boolean identityInPlay) {
         this.world = world;
         Wire wire = world.wire();
 
@@ -92,17 +103,45 @@ public final class DesignB {
             }
         }));
 
-        // ---- identity, played by hand: it only listens for the verdict
+        // ---- identity: it settles its deletion on the verdict, once per message id, on a runner
+        // with an inbox in its own database — or, played by hand, it only listens
+        FakeTransactions identity = world.identity().database();
+        this.inbox = identityInPlay ? new InMemoryInbox(identity) : null;
+        IdentityGlue settle = identityInPlay
+                ? new IdentityGlue(world.identity().completePurge(), world.identity().compensatePurge(),
+                        new OrchestrationRunner(identity, OrchestrationListener.NONE, inbox))
+                : null;
         wire.consume(IDENTITY_GROUP, Wire.OFFBOARDING_EVENTS, post -> {
             if (post.message() instanceof Message.Verdict verdict) {
                 heardByIdentity.add(verdict);
             }
+            if (settle != null) {
+                settle.handle(post.message()).ifPresent(identityAnswered::add);
+            }
         });
+    }
+
+    /** Stage 3: the whole saga, identity included; {@code Run} hands this to the product's scenario. */
+    public static ContentPurge closing(World world) {
+        return withIdentityInPlay(world).purge();
+    }
+
+    /** The same, for a test that wants to look at the design afterwards. */
+    public static DesignB withIdentityInPlay(World world) {
+        return new DesignB(world, UnaryOperator.identity(), true);
+    }
+
+    /**
+     * The ContentPurge identity begins with: {@code AccountDeletionOrchestrator}'s, which only
+     * begins the deletion with the portal awaited and logs the answer.
+     */
+    public ContentPurge purge() {
+        return closure -> world.identity().beginAccountDeletion(true).execute(closure);
     }
 
     /** Stage 2: offboarding and the participants; the caller plays identity. */
     public static DesignB withIdentityPlayedByHand(World world) {
-        return new DesignB(world, UnaryOperator.identity());
+        return new DesignB(world, UnaryOperator.identity(), false);
     }
 
     /**
@@ -110,7 +149,7 @@ public final class DesignB {
      * the case that shows the checkpoint can go red.
      */
     public static DesignB withIdentityPlayedByHand(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
-        return new DesignB(world, factOnTheWayIn);
+        return new DesignB(world, factOnTheWayIn, false);
     }
 
     /**
@@ -127,6 +166,16 @@ public final class DesignB {
     /** Offboarding's cases. */
     public FakeSagaStore sagas() {
         return sagas;
+    }
+
+    /** What identity's scenarios answered, verdict by verdict, duplicates included. */
+    public List<Object> identityAnswered() {
+        return List.copyOf(identityAnswered);
+    }
+
+    /** The verdicts whose scenario committed, by message id; empty when identity is played by hand. */
+    public Set<String> settledVerdicts() {
+        return inbox == null ? Set.of() : inbox.handled();
     }
 
     /** The type of every verdict identity was given, duplicates included. */

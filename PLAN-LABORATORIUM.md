@@ -384,6 +384,41 @@ wiadomości na grupę, kaskada okablowana, warunki odtwarzalności z §4.7 speł
 - Kryterium: każda komórka ma werdykt; złamania B mają prawo, układ, kontrakt i ziarno; raport jest
   odtwarzalny; koszt A i B jest policzony; trzy reguły kleju tożsamości mają zielone testy.
 - Po tym etapie raport dla właściciela i decyzja o B′.
+- **Wynik 12.12: zrobiony.**
+  - Macierz zgodna z tabelą oczekiwań z §5. A bez zmian, P3 dotrzymane w układzie 15. B na pięciu
+    częściach, w 52 z 52 układów przy obu kontraktach:
+    - ŁAMIE P1: świadek to ziarno 0, collections niszczy 4 referencje, zanim konto zniknie;
+    - ŁAMIE P2: konto zostaje zablokowane, treść skasowana, głosy wycofane;
+    - DOTRZYMUJE P3.
+  - Punkt kontrolny tożsamości (`IdentityCheckpointTest`): 52 układy × 2 kontrakty × 100 ziaren.
+    Sprawdza obietnice etapu 2 i obietnice tożsamości: konto znika, usunięcie jest zakończone, jest
+    jedno pożegnanie, werdykt wykonuje się raz, a jego powtórki to duplikaty.
+  - Trzy reguły kleju tożsamości mają po teście; każda celowo zepsuta daje czerwień.
+  - Reguła nowego id faktu w praktyce: drugi fakt dołącza do biegnącej sprawy i przekazuje jej
+    nową sagę tożsamości (`FakeSagaStore.start`). Z tym samym id fakt zostałby wzięty za powtórkę i
+    werdykt trafiłby do sagi już skompensowanej.
+  - Kontrola P3: projekt, który usuwa konto i przywraca je po pożegnaniu, łamie tylko P3. Pusty
+    przebieg to teraz taki, w którym konta ani razu nie widziano usuniętego; wcześniej liczył się
+    tylko brak konta na końcu.
+  - Martwa wiadomość, którą spowodowało odmawiające konto, liczy się jako wstrzyknięta awaria, a
+    nie wina projektu.
+  - Koszt w pliku wyników:
+    - A: 4 wiadomości na 3 tematach;
+    - B: 11–27 wiadomości (rozrzut z ponownych dostaw) na 7 tematach;
+    - do tego scenariusze, porty, tabele i zegary spisane z kodu.
+  - Raport zwija identyczne wiersze: 18 wierszy werdyktów zamiast 402.
+  - Czas:
+    - testy laboratorium 10,4 s według surefire, z czego macierz 7,9 s;
+    - pętla razem z testem porównawczym w `portal-specs` 14,9 s.
+  - Plik wyników jest identyczny w dwóch przebiegach.
+  - Rozmiar: 2948 linii, 1788 bez komentarzy i pustych; `account-closure-2` ma 2041 i 1296. Próg
+    z §8 był przekroczony już po etapie 2. Nadwyżkę tworzą:
+    - klej przepisany zgodnie z planem (offboarding, tożsamość);
+    - testy punktów kontrolnych;
+    - dekorator konta, który deleguje wszystkie metody `UserRepository`.
+
+    Kopii scenariuszy produkcji nie ma.
+  - Zmiany poza laboratorium: brak.
 
 **Etap 4 — projekt B′, cel pilotażu** (postanowione 12.12). Nowe zdania i scenariusze z §5 jako kod
 laboratorium.

@@ -4,10 +4,14 @@ import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.Estate;
 import com.jrobertgardzinski.portal.lab.design.DesignA;
 import com.jrobertgardzinski.portal.lab.laws.Law;
+import com.jrobertgardzinski.password.domain.HashedPassword;
+import com.jrobertgardzinski.portal.lab.world.Message;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.RefusingAccounts;
 import com.jrobertgardzinski.portal.lab.world.Snapshot;
+import com.jrobertgardzinski.portal.lab.world.Wire;
 import com.jrobertgardzinski.portal.lab.world.World;
+import com.jrobertgardzinski.security.domain.entity.User;
 import com.jrobertgardzinski.security.domain.vo.AccountClosure;
 import com.jrobertgardzinski.security.usecase.account.BeginAccountDeletion;
 import com.jrobertgardzinski.security.usecase.account.ContentPurge;
@@ -97,6 +101,14 @@ class ControlsTest {
         }
 
         @Test
+        @DisplayName("P3 alone: the account goes, and a message later it is back")
+        void p3_breaks_alone() {
+            Run.Outcome outcome = Run.of(Estate.monolith(), ANY, Run.Fault.NONE, 0, DeletingAndRestoring::new);
+
+            assertEquals(List.of(Law.P3), outcome.broken().stream().map(Run.Broken::law).toList());
+        }
+
+        @Test
         @DisplayName("a design that does nothing is not a verdict but an empty run")
         void an_empty_run_is_refused() {
             assertThrows(AssertionError.class,
@@ -130,6 +142,26 @@ class ControlsTest {
             } catch (RefusingAccounts.AccountRefused shrugged) {
                 // the control: nothing is given back
             }
+        }
+    }
+
+    /** Deletes the account at once and, when its goodbye is delivered, writes it back. */
+    static final class DeletingAndRestoring implements ContentPurge {
+
+        private final BeginAccountDeletion deleteAtOnce;
+
+        DeletingAndRestoring(World world) {
+            this.deleteAtOnce = world.identity().beginAccountDeletion(false);
+            world.wire().consume("the control", Wire.MAIL, post -> {
+                if (post.message() instanceof Message.Goodbye) {
+                    world.identity().accounts().save(new User(World.ALICE, new HashedPassword("argon2:back")));
+                }
+            });
+        }
+
+        @Override
+        public void begin(AccountClosure closure) {
+            deleteAtOnce.execute(closure);
         }
     }
 

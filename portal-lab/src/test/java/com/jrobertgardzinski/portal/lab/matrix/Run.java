@@ -55,8 +55,9 @@ public final class Run {
      *                        refused it: the design cannot be deployed in this arrangement
      * @param broken          the laws this run broke, each once, in the order they broke
      * @param observed        the snapshots the laws were read on, seeded first
+     * @param topics          the topics something was posted on, for the cost of the design
      */
-    public record Outcome(boolean refusedByEstate, List<Broken> broken, List<Snapshot> observed) {
+    public record Outcome(boolean refusedByEstate, List<Broken> broken, List<Snapshot> observed, List<String> topics) {
     }
 
     private Run() {
@@ -75,7 +76,7 @@ public final class Run {
         Optional<StartAccountDeletion.Result> answered = Optional.empty();
         boolean refusedByEstate = false;
         boolean diedOnTheAccount = false;
-        world.wire().afterEachDelivery(() -> observe(world, seeded, observed, broken, Law.P1));
+        world.wire().afterEachDelivery(() -> observe(world, seeded, observed, broken, Law.P1, Law.P3));
         try {
             answered = Optional.of(world.aliceClosesHerAccount(design));
         } catch (Estate.DistributedTransaction refused) {
@@ -83,11 +84,11 @@ public final class Run {
         } catch (RefusingAccounts.AccountRefused refused) {
             diedOnTheAccount = true;
         }
-        observe(world, seeded, observed, broken, Law.P1);
+        observe(world, seeded, observed, broken, Law.P1, Law.P3);
 
         world.wire().broker().deliverAll(seed);
 
-        Snapshot last = observe(world, seeded, observed, broken, Law.P1);
+        Snapshot last = observe(world, seeded, observed, broken, Law.P1, Law.P3);
         if (fault == Fault.ACCOUNT_REFUSES) {
             observe(world, seeded, observed, broken, Law.P2);
         }
@@ -100,8 +101,13 @@ public final class Run {
                 faults.add(failure.toString());
             }
         }
-        if (!world.wire().broker().deadLetters().isEmpty()) {
-            faults.add("martwych wiadomości " + world.wire().broker().deadLetters().size());
+        // a message the refusing account sent to the dead letters is the fault this run injected
+        // too; one that died of anything else is the design's
+        long dead = world.wire().broker().deadLetters().stream()
+                .filter(letter -> !diedOfTheRefusal(world.wire().failures(), letter.id()))
+                .count();
+        if (dead > 0) {
+            faults.add("martwych wiadomości " + dead);
         }
         if (!faults.isEmpty()) {
             String sentence = String.join("; ", faults);
@@ -113,24 +119,35 @@ public final class Run {
 
         boolean started = refusedByEstate || diedOnTheAccount
                 || answered.filter(StartAccountDeletion.Result.OwnAccountClosing.class::isInstance).isPresent();
+        // reached: the account was seen gone once, or refused once — whatever came after
         boolean reached = refusedByEstate || (fault == Fault.NONE
-                ? !last.accountExists()
+                ? observed.stream().anyMatch(snapshot -> !snapshot.accountExists())
                 : world.identity().accounts().refusals() > 0);
         if (!started || !reached) {
             throw new AssertionError("an empty run proves nothing: " + fault + ", answered " + answered
                     + ", account there " + last.accountExists()
                     + ", refusals " + world.identity().accounts().refusals());
         }
-        return new Outcome(refusedByEstate, List.copyOf(broken.values()), List.copyOf(observed));
+        List<String> topics = world.wire().posted().stream().map(Wire.Post::topic).distinct().sorted().toList();
+        return new Outcome(refusedByEstate, List.copyOf(broken.values()), List.copyOf(observed), topics);
+    }
+
+    private static boolean diedOfTheRefusal(List<Wire.Failure> failures, String messageId) {
+        List<Wire.Failure> its = failures.stream().filter(failure -> failure.messageId().equals(messageId)).toList();
+        return !its.isEmpty() && its.stream().allMatch(failure -> failure.cause() instanceof RefusingAccounts.AccountRefused);
     }
 
     private static Snapshot observe(World world, Snapshot seeded, List<Snapshot> observed,
-                                    Map<Law, Broken> broken, Law law) {
+                                    Map<Law, Broken> broken, Law... laws) {
         Snapshot now = world.snapshot();
+        List<Snapshot> before = List.copyOf(observed);
         if (!now.equals(observed.getLast())) {
             observed.add(now);
         }
-        law.brokenBy(seeded, now).ifPresent(sentence -> broken.putIfAbsent(law, new Broken(law, sentence)));
+        for (Law law : laws) {
+            law.brokenBy(seeded, before, now)
+                    .ifPresent(sentence -> broken.putIfAbsent(law, new Broken(law, sentence)));
+        }
         return now;
     }
 }

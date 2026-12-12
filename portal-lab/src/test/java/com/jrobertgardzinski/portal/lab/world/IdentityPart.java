@@ -23,6 +23,8 @@ import com.jrobertgardzinski.security.domain.vo.SessionTokensConfig;
 import com.jrobertgardzinski.security.domain.vo.StepUpAction;
 import com.jrobertgardzinski.security.domain.vo.token.AccessToken;
 import com.jrobertgardzinski.security.domain.vo.token.PasswordResetToken;
+import com.jrobertgardzinski.security.orchestration.account.CompensatePurge;
+import com.jrobertgardzinski.security.orchestration.account.CompletePurge;
 import com.jrobertgardzinski.security.orchestration.account.StartAccountDeletion;
 import com.jrobertgardzinski.security.usecase.account.BeginAccountDeletion;
 import com.jrobertgardzinski.security.usecase.account.CloseAccount;
@@ -88,6 +90,16 @@ public final class IdentityPart {
                 new AccountDeletionConfig(Duration.ofMinutes(12), awaitPortalPurge), clock);
     }
 
+    /** Security's answer to offboarding's PURGED: delete the account and say goodbye. */
+    public CompletePurge completePurge() {
+        return new CompletePurge(sagas, deleteAccount, announcer, clock);
+    }
+
+    /** Security's answer to offboarding's FAILED: unlock the account and apologise. */
+    public CompensatePurge compensatePurge() {
+        return new CompensatePurge(sagas, accounts, announcer, clock);
+    }
+
     StartAccountDeletion startAccountDeletion(ContentPurge design) {
         CloseAccount closeAccount = new CloseAccount(accounts, sessions, design);
         RequireRole requireRole = new RequireRole(BootstrapAdmins.none(), email -> Set.of());
@@ -123,6 +135,11 @@ public final class IdentityPart {
 
     public FakeTransactions database() {
         return database;
+    }
+
+    /** Security's own record of the deletions it began. */
+    public FakeAccountDeletionSagaRepository deletions() {
+        return sagas;
     }
 
     public RefusingAccounts accounts() {

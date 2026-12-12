@@ -2,6 +2,7 @@ package com.jrobertgardzinski.portal.lab.matrix;
 
 import com.jrobertgardzinski.orchestration.test.Estate;
 import com.jrobertgardzinski.portal.lab.design.DesignA;
+import com.jrobertgardzinski.portal.lab.design.DesignB;
 import com.jrobertgardzinski.portal.lab.laws.Law;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.Snapshot;
@@ -16,31 +17,59 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.IntSummaryStatistics;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * The pilot's matrix: every design, in every arrangement of the four parts' databases, under both
- * broker contracts, a hundred seeds a cell, each law with one verdict. The product is the outcomes
- * file, kept under version control: a change in any verdict turns this test red until the
- * difference has been read and approved with {@code -Dlab.approve=true}.
+ * The pilot's matrix: every design, in every arrangement of its parts' databases, under both broker
+ * contracts, a hundred seeds a cell, each law with one verdict, and what each design costs. The
+ * product is the outcomes file, kept under version control: a change in any verdict turns this test
+ * red until the difference has been read and approved with {@code -Dlab.approve=true}.
  *
  * <p>A broken law names the run, the seed and the command that replays that one cell.
  */
 class ClosingAnAccountTest {
 
-    static final String[] PARTS = {Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS};
     static final int SEEDS = 100;
     static final Path APPROVED = Path.of("outcomes", "closing-an-account.outcomes");
 
-    record Design(String name, Function<World, ContentPurge> purge) {
+    /**
+     * A design, the parts it runs on, and what it costs in production's moving parts beyond what the
+     * run measures (messages and topics), as read off the code it runs.
+     */
+    record Design(String name, List<String> parts, Function<World, ContentPurge> purge, List<String> cost) {
     }
 
     static final List<Design> DESIGNS = List.of(
-            new Design(DesignA.NAME, DesignA::new));
+            new Design(DesignA.NAME, List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS),
+                    DesignA::new, List.of(
+                    "scenariusze: StartAccountDeletion; w jego transakcji MARK i ERASE w trzech częściach"
+                            + " oraz BeginAccountDeletion bez czekania na portal (DeleteAccount, pożegnanie)",
+                    "porty i adaptery: ContentPurge (DesignA), ClosureAnnouncer (tylko pożegnanie)",
+                    "tabele: bez nowych; outbox tożsamości na pożegnanie",
+                    "zegary: brak")),
+            new Design(DesignB.NAME,
+                    List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS, Parts.OFFBOARDING),
+                    DesignB::closing, List.of(
+                    "scenariusze: StartAccountDeletion, BeginAccountDeletion z czekaniem na portal,"
+                            + " OpenOffboarding, RecordPurgeConfirmation, trzech uczestników (MARK, ERASE,"
+                            + " RESTORE), CompletePurge, CompensatePurge; sweepery SweepOverdueSagas i"
+                            + " CompensateOverduePurges czekają na etap 5",
+                    "porty i adaptery: ContentPurge (adapter nad BeginAccountDeletion), ClosureAnnouncer"
+                            + " (fakt, pożegnanie, przeprosiny), SagaAnnouncer (6 metod),"
+                            + " ClosureConfirmations (memes, comments); klej bez portu: EventsRouter,"
+                            + " OffboardingOutcomeListener, czytniki komend u trzech uczestników,"
+                            + " potwierdzenie collections w konsumencie",
+                    "tabele: sagi usunięcia (tożsamość), sprawy offboardingu, skrzynka tożsamości,"
+                            + " outboxy w tożsamości, offboardingu, memes i comments",
+                    "zegary (etap 5): offboarding 120 s × 4 próby, tożsamość kompensuje po 12 min,"
+                            + " uczestnicy 90 s ponowień i alarm po 30 min")));
 
     @Test
     @DisplayName("every design has a verdict in every arrangement, and they are the approved ones")
@@ -58,7 +87,7 @@ class ClosingAnAccountTest {
 
     /**
      * One cell, one seed, every snapshot the laws were read on:
-     * {@code -Dtest=ClosingAnAccountTest#one_cell -Dlab.cell=A/1/AT_LEAST_ONCE_PER_KEY/ACCOUNT_REFUSES/0}.
+     * {@code -Dtest=ClosingAnAccountTest#one_cell -Dlab.cell=B/1/AT_LEAST_ONCE_PER_KEY/ACCOUNT_REFUSES/0}.
      */
     @Test
     @EnabledIfSystemProperty(named = "lab.cell", matches = ".+")
@@ -66,9 +95,9 @@ class ClosingAnAccountTest {
         String[] cell = System.getProperty("lab.cell").split("/");
         Design design = DESIGNS.stream().filter(d -> d.name().equals(cell[0])).findFirst().orElseThrow();
         int arrangement = Integer.parseInt(cell[1]);
-        Run.Outcome outcome = Run.of(arrangement(arrangement), World.Contract.valueOf(cell[2]),
+        Run.Outcome outcome = Run.of(arrangement(design, arrangement), World.Contract.valueOf(cell[2]),
                 Run.Fault.valueOf(cell[3]), Long.parseLong(cell[4]), design.purge());
-        System.out.println(arrangement(arrangement) + (outcome.refusedByEstate() ? ": ODMOWA" : ""));
+        System.out.println(arrangement(design, arrangement) + (outcome.refusedByEstate() ? ": ODMOWA" : ""));
         for (Snapshot snapshot : outcome.observed()) {
             System.out.println("  " + snapshot);
         }
@@ -79,33 +108,74 @@ class ClosingAnAccountTest {
 
     static String outcomes() {
         List<String[]> rows = new ArrayList<>();
-        int arrangements = (int) Estate.everyArrangement(PARTS).count();
+        StringBuilder costs = new StringBuilder();
         for (Design design : DESIGNS) {
-            for (int arrangement = 1; arrangement <= arrangements; arrangement++) {
-                for (World.Contract contract : World.Contract.values()) {
-                    Map<Law, String> verdicts = cell(design, arrangement, contract);
+            int arrangements = (int) Estate.everyArrangement(design.parts().toArray(String[]::new)).count();
+            Cost cost = new Cost();
+            for (World.Contract contract : World.Contract.values()) {
+                Map<Law, Map<String, List<Integer>>> grouped = new EnumMap<>(Law.class);
+                Map<Law, Map<String, String>> firstVerdict = new EnumMap<>(Law.class);
+                for (int arrangement = 1; arrangement <= arrangements; arrangement++) {
+                    Map<Law, String> verdicts = cell(design, arrangement, contract, cost);
                     for (Law law : Law.values()) {
-                        rows.add(new String[]{design.name(), String.valueOf(arrangement),
-                                arrangement(arrangement).toString(), contract.toString(), law.name(),
-                                verdicts.get(law)});
+                        String verdict = verdicts.get(law);
+                        String same = verdict.replace(cellOf(design, arrangement), cellOf(design, 0));
+                        grouped.computeIfAbsent(law, l -> new LinkedHashMap<>())
+                                .computeIfAbsent(same, v -> new ArrayList<>()).add(arrangement);
+                        firstVerdict.computeIfAbsent(law, l -> new LinkedHashMap<>()).putIfAbsent(same, verdict);
                     }
                 }
+                for (Law law : Law.values()) {
+                    grouped.get(law).forEach((same, numbers) -> rows.add(new String[]{
+                            design.name(), ranges(numbers),
+                            numbers.size() == 1 ? arrangement(design, numbers.getFirst()).toString()
+                                    : "(" + numbers.size() + " z " + arrangements + " układów)",
+                            contract.toString(), law.name(), firstVerdict.get(law).get(same)}));
+                }
             }
+            costs.append(design.name()).append(", ").append(design.parts().size()).append(" części, ")
+                    .append(arrangements).append(" układów\n");
+            costs.append("  wiadomości na jedno zamknięcie: ").append(cost.messages()).append('\n');
+            costs.append("  tematy: ").append(String.join(", ", cost.topics)).append('\n');
+            design.cost().forEach(line -> costs.append("  ").append(line).append('\n'));
         }
-        return header() + table(rows);
+        return header() + table(rows) + "\n# Koszt w ruchomych częściach produkcji\n\n" + costs;
     }
 
-    private static Map<Law, String> cell(Design design, int arrangement, World.Contract contract) {
+    /** What a design's runs measured: messages per closure and the topics it needed. */
+    private static final class Cost {
+        final IntSummaryStatistics messages = new IntSummaryStatistics();
+        final TreeSet<String> topics = new TreeSet<>();
+
+        void count(Run.Outcome outcome) {
+            messages.accept(outcome.observed().getLast().messages());
+            topics.addAll(outcome.topics());
+        }
+
+        String messages() {
+            if (messages.getCount() == 0) {
+                return "żaden przebieg nie doszedł do końca";
+            }
+            return (messages.getMin() == messages.getMax() ? String.valueOf(messages.getMin())
+                    : messages.getMin() + "–" + messages.getMax() + " (ponowne dostawy)")
+                    + ", gdy konto odchodzi i Estate nie odmawia";
+        }
+    }
+
+    private static Map<Law, String> cell(Design design, int arrangement, World.Contract contract, Cost cost) {
         Map<Law, String> broken = new EnumMap<>(Law.class);
         boolean refused = false;
         for (long seed = 0; seed < SEEDS; seed++) {
             for (Run.Fault fault : Run.Fault.values()) {
-                Run.Outcome outcome = Run.of(arrangement(arrangement), contract, fault, seed, design.purge());
+                Run.Outcome outcome = Run.of(arrangement(design, arrangement), contract, fault, seed, design.purge());
                 refused |= outcome.refusedByEstate();
+                if (fault == Run.Fault.NONE && !outcome.refusedByEstate()) {
+                    cost.count(outcome);
+                }
                 for (Run.Broken law : outcome.broken()) {
                     broken.putIfAbsent(law.law(), "ŁAMIE — " + fault + ", ziarno " + seed + ": "
-                            + law.sentence() + " [-Dlab.cell=" + design.name() + "/" + arrangement + "/"
-                            + contract.name() + "/" + fault.name() + "/" + seed + "]");
+                            + law.sentence() + " [" + cellOf(design, arrangement) + contract.name() + "/"
+                            + fault.name() + "/" + seed + "]");
                 }
             }
         }
@@ -116,9 +186,29 @@ class ClosingAnAccountTest {
         return verdicts;
     }
 
-    /** A fresh estate in the given arrangement, counted from 1 in Estate's own order. */
-    static Estate arrangement(int number) {
-        return Estate.everyArrangement(PARTS).skip(number - 1L).findFirst().orElseThrow();
+    private static String cellOf(Design design, int arrangement) {
+        return "-Dlab.cell=" + design.name() + "/" + arrangement + "/";
+    }
+
+    /** A fresh estate in the given arrangement of the design's parts, counted from 1 in Estate's own order. */
+    static Estate arrangement(Design design, int number) {
+        return Estate.everyArrangement(design.parts().toArray(String[]::new)).skip(number - 1L).findFirst().orElseThrow();
+    }
+
+    /** 1, 2, 3, 5 as "1–3, 5". */
+    private static String ranges(List<Integer> numbers) {
+        List<String> ranges = new ArrayList<>();
+        int start = numbers.getFirst();
+        int previous = start;
+        for (int number : numbers.subList(1, numbers.size())) {
+            if (number != previous + 1) {
+                ranges.add(start == previous ? String.valueOf(start) : start + "–" + previous);
+                start = number;
+            }
+            previous = number;
+        }
+        ranges.add(start == previous ? String.valueOf(start) : start + "–" + previous);
+        return String.join(", ", ranges);
     }
 
     private static String header() {
@@ -139,7 +229,8 @@ class ClosingAnAccountTest {
         header.append("# ODMOWA      projekt otworzył transakcję w drugiej bazie i Estate jej odmówiło:\n");
         header.append("#             w tym układzie projektu nie da się wdrożyć.\n");
         header.append("#\n");
-        header.append("# Układ: każda para klamer to jedna baza i części, które w niej leżą.\n");
+        header.append("# Układ: każda para klamer to jedna baza i części, które w niej leżą. Układy o tym\n");
+        header.append("# samym werdykcie są zwinięte w jeden wiersz; świadek pochodzi z pierwszego z nich.\n");
         header.append('\n');
         return header.toString();
     }

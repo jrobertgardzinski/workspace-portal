@@ -22,7 +22,7 @@ public enum Law {
      */
     P1("The account goes last, and nothing is destroyed before it") {
         @Override
-        public Optional<String> brokenBy(Snapshot seeded, Snapshot now) {
+        public Optional<String> brokenBy(Snapshot seeded, List<Snapshot> before, Snapshot now) {
             if (!now.accountExists()) {
                 return Optional.empty();
             }
@@ -46,7 +46,7 @@ public enum Law {
      */
     P2("If the account cannot go, everything that was hidden comes back") {
         @Override
-        public Optional<String> brokenBy(Snapshot seeded, Snapshot now) {
+        public Optional<String> brokenBy(Snapshot seeded, List<Snapshot> before, Snapshot now) {
             List<String> missing = new ArrayList<>();
             if (!now.accountExists()) {
                 missing.add("konta nie ma");
@@ -69,6 +69,20 @@ public enum Law {
                     ? Optional.empty()
                     : Optional.of("konto odmówiło, a nie wróciło: " + String.join(", ", missing));
         }
+    },
+
+    /**
+     * Checked after the scenario and after every delivery: once alice's account has been seen gone,
+     * it is never seen again — whatever happens to her content afterwards.
+     */
+    P3("Once the account is gone it does not come back, whatever happens to the content afterwards") {
+        @Override
+        public Optional<String> brokenBy(Snapshot seeded, List<Snapshot> before, Snapshot now) {
+            boolean wentBefore = before.stream().anyMatch(snapshot -> !snapshot.accountExists());
+            return wentBefore && now.accountExists()
+                    ? Optional.of("konto zniknęło i wróciło")
+                    : Optional.empty();
+        }
     };
 
     private final String rule;
@@ -82,8 +96,12 @@ public enum Law {
         return rule;
     }
 
-    /** What is broken, said in one sentence, or empty when {@code now} keeps the law. */
-    public abstract Optional<String> brokenBy(Snapshot seeded, Snapshot now);
+    /**
+     * What is broken, said in one sentence, or empty when {@code now} keeps the law.
+     *
+     * @param before every state observed earlier in the run, the seeded one first
+     */
+    public abstract Optional<String> brokenBy(Snapshot seeded, List<Snapshot> before, Snapshot now);
 
     private static void lost(List<String> into, String what, int seeded, int now) {
         if (now < seeded) {
