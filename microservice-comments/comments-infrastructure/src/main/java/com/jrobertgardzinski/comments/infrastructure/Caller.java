@@ -19,7 +19,7 @@ record Caller(String email, Optional<UserId> userId, Set<String> roles) {
 
     static Optional<UserId> userIdFrom(String subject) {
         try {
-            return Optional.of(UserId.of(subject));
+            return Optional.ofNullable(subject).map(UserId::of);
         } catch (IllegalArgumentException notAnId) {
             return Optional.empty();
         }

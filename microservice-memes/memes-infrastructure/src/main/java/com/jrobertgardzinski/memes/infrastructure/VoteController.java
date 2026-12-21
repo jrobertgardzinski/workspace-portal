@@ -53,7 +53,7 @@ class VoteController {
                                  com.jrobertgardzinski.identity.UserId voter,
                                  @RequestBody VoteRequest request) {
         // the ballot is keyed by the voter's id, in its wire form
-        return switch (votes.vote(memeId, voter, request.direction())) {
+        return switch (votes.vote(memeId, voter, Optional.ofNullable(request.direction()))) {
             case CastVote.Result.Tallied tallied -> toResponse(tallied.tally());
             case CastVote.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
             case CastVote.Result.UnreadableDirection unreadable ->

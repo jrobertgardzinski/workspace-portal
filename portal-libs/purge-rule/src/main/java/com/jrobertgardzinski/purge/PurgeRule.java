@@ -66,7 +66,7 @@ public sealed interface PurgeRule {
         if ("ANONYMIZE_AUTHOR".equals(text)) {
             return new AnonymizeAuthor();
         }
-        if (text != null && text.startsWith("KEEP_POPULAR_ANONYMIZED:")) {
+        if (text.startsWith("KEEP_POPULAR_ANONYMIZED:")) {
             try {
                 return new KeepPopularAnonymized(
                         Integer.parseInt(text.substring("KEEP_POPULAR_ANONYMIZED:".length())));
@@ -78,9 +78,8 @@ public sealed interface PurgeRule {
     }
 
     private static IllegalArgumentException notARule(String text) {
-        return new IllegalArgumentException(text == null
-                ? "not a purge rule: nothing at all"
-                : "not a purge rule (" + text.length() + " chars, looks like '" + shapeOf(text) + "')");
+        return new IllegalArgumentException(
+                "not a purge rule (" + text.length() + " chars, looks like '" + shapeOf(text) + "')");
     }
 
     /**

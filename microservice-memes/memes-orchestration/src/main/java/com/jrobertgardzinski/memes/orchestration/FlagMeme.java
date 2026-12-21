@@ -4,6 +4,8 @@ import com.jrobertgardzinski.memes.domain.MemeRepository;
 import com.jrobertgardzinski.memes.usecase.ContentFlags;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 
+import java.util.Optional;
+
 /**
  * Flag (or unflag) a meme as NSFW. Unlike deletion — where the author may act on their own work —
  * the safe-for-work judgement belongs to moderators alone: an author self-labelling is fine
@@ -15,10 +17,10 @@ import com.jrobertgardzinski.orchestration.AllOrNothing;
  */
 public final class FlagMeme extends AllOrNothing<FlagMeme.Input, FlagMeme.Result> {
 
-    public enum Result { FLAGGED, NOT_A_MODERATOR, NO_SUCH_MEME }
+    public enum Result { FLAGGED, MISSING_FLAG, NOT_A_MODERATOR, NO_SUCH_MEME }
 
-    /** @param nsfw the flag as the moderator stated it; a body that stated nothing never gets here */
-    public record Input(String memeId, boolean nsfw, boolean callerIsModerator) {
+    /** @param nsfw the flag as the moderator stated it, or nothing when they stated none */
+    public record Input(String memeId, Optional<Boolean> nsfw, boolean callerIsModerator) {
     }
 
     private final MemeRepository memes;
@@ -31,6 +33,13 @@ public final class FlagMeme extends AllOrNothing<FlagMeme.Input, FlagMeme.Result
 
     @Override
     protected Result execute(Input input) {
+        // NOT STATED is not the same as false. A missing key, an explicit null or a misspelled one
+        // used to fold into the unflag command, whose adapter runs an unconditional DELETE FROM
+        // meme_flags — so a flag-ON that lost its field in transit was answered 200
+        // {"nsfw": false}, the blur came off the tile, and the moderator read the 200 as "marked"
+        if (input.nsfw().isEmpty()) {
+            return Result.MISSING_FLAG;
+        }
         if (!input.callerIsModerator()) {
             return Result.NOT_A_MODERATOR;
         }
@@ -40,7 +49,7 @@ public final class FlagMeme extends AllOrNothing<FlagMeme.Input, FlagMeme.Result
         if (!memes.exists(input.memeId())) {
             return Result.NO_SUCH_MEME;
         }
-        flags.setNsfw(input.memeId(), input.nsfw());
+        flags.setNsfw(input.memeId(), input.nsfw().get());
         return Result.FLAGGED;
     }
 }

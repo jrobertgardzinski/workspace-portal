@@ -102,4 +102,28 @@ class CommentControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("MISSING_HIDDEN"));
     }
+
+    @Test
+    void a_comment_that_says_nothing_or_too_much_is_refused_whatever_the_meme() throws Exception {
+        // a ghost meme on purpose: the text is judged first, so none of these is a 404
+        String ghost = "/memes/ghost/comments";
+        for (String body : new String[]{"{}", "{\"text\":null}", "{\"text\":\"   \"}"}) {
+            mockMvc.perform(post(ghost).header("Authorization", AUTH)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value("INVALID_COMMENT"));
+        }
+        mockMvc.perform(post(ghost).header("Authorization", AUTH)
+                        .contentType("application/json").content("{\"text\":\"" + "x".repeat(2001) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("COMMENT_TOO_LONG"))
+                .andExpect(jsonPath("$.maxLength").value(2000));
+    }
+
+    @Test
+    void a_vote_without_a_direction_is_refused() throws Exception {
+        mockMvc.perform(post("/memes/" + TestAuthConfig.EXISTING_MEME + "/comments/any/votes")
+                        .header("Authorization", AUTH).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+    }
 }

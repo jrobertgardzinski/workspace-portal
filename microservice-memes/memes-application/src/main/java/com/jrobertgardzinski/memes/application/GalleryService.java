@@ -45,33 +45,62 @@ public final class GalleryService {
     }
 
     public PublishMeme.Result publish(byte[] rawImage, UserId uploader) {
-        return runner.run(publishMeme, new PublishMeme.Input(rawImage, uploader));
+        return runner.run(
+                publishMeme,
+                new PublishMeme.Input(
+                        rawImage,
+                        uploader));
     }
 
-    /** @param tag the tag to narrow the wall to; null or blank for the whole wall */
-    public ShowGallery.Result gallery(String tag, long offset, int limit) {
-        return runner.run(showGallery, new ShowGallery.Input(
-                () -> tag == null || tag.isBlank() ? Optional.empty() : Optional.of(Tag.of(tag)),
-                offset, limit));
+    /** @param tag the tag to narrow the wall to; none or blank for the whole wall */
+    public ShowGallery.Result gallery(Optional<String> tag, long offset, int limit) {
+        return runner.run(
+                showGallery,
+                new ShowGallery.Input(
+                        () -> tag.filter(text -> !text.isBlank()).map(Tag::of),
+                        offset,
+                        limit));
     }
 
     public ViewMeme.Result view(String memeId, Optional<UserId> viewer) {
-        return runner.run(viewMeme, new ViewMeme.Input(memeId, viewer));
+        return runner.run(
+                viewMeme,
+                new ViewMeme.Input(
+                        memeId,
+                        viewer));
     }
 
     public ServeMeme.Result picture(String memeId, boolean wantsWebp) {
-        return runner.run(serveMeme, new ServeMeme.Input(memeId, wantsWebp));
+        return runner.run(
+                serveMeme,
+                new ServeMeme.Input(
+                        memeId,
+                        wantsWebp));
     }
 
     public MakeThumbnail.Result thumbnail(String memeId) {
-        return runner.run(makeThumbnail, new MakeThumbnail.Input(memeId));
+        return runner.run(
+                makeThumbnail,
+                new MakeThumbnail.Input(
+                        memeId));
     }
 
-    public FlagMeme.Result flag(String memeId, boolean nsfw, boolean callerIsModerator) {
-        return runner.run(flagMeme, new FlagMeme.Input(memeId, nsfw, callerIsModerator));
+    /** @param nsfw the flag as the moderator stated it, when they stated one */
+    public FlagMeme.Result flag(String memeId, Optional<Boolean> nsfw, boolean callerIsModerator) {
+        return runner.run(
+                flagMeme,
+                new FlagMeme.Input(
+                        memeId,
+                        nsfw,
+                        callerIsModerator));
     }
 
     public TakeMemeDown.Result takeDown(String memeId, UserId caller, boolean callerIsModerator) {
-        return runner.run(takeMemeDown, new TakeMemeDown.Input(memeId, caller, callerIsModerator));
+        return runner.run(
+                takeMemeDown,
+                new TakeMemeDown.Input(
+                        memeId,
+                        caller,
+                        callerIsModerator));
     }
 }

@@ -2,6 +2,7 @@ package com.jrobertgardzinski.portal.lab.design;
 
 import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.email.domain.Email;
+import com.jrobertgardzinski.email.domain.InvalidEmailException;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.portal.lab.world.Message;
 import com.jrobertgardzinski.security.orchestration.account.CompensatePurge;
@@ -46,27 +47,28 @@ public final class IdentityGlue {
         if (!purged && !ClosureMessages.PORTAL_PURGE_FAILED.equals(verdict.type())) {
             return Optional.empty();
         }
-        UUID sagaId = sagaOf(verdict.sagaId());
-        String email = String.valueOf(verdict.email());
+        Optional<UUID> sagaId = sagaOf(verdict.sagaId());
+        Optional<String> email = Optional.ofNullable(verdict.email());
         String id = verdict.id();
         if (id == null || id.isBlank()) {
             return Optional.of(purged
-                    ? runnerWithInbox.run(complete, new CompletePurge.Input(sagaId, () -> Email.of(email)))
-                    : runnerWithInbox.run(compensate, new CompensatePurge.Input(sagaId, () -> Email.of(email))));
+                    ? runnerWithInbox.run(complete, new CompletePurge.Input(sagaId, () -> read(email)))
+                    : runnerWithInbox.run(compensate, new CompensatePurge.Input(sagaId, () -> read(email))));
         }
         return Optional.of(purged
-                ? runnerWithInbox.runOnce(id, complete, new CompletePurge.Input(sagaId, () -> Email.of(email)))
-                : runnerWithInbox.runOnce(id, compensate, new CompensatePurge.Input(sagaId, () -> Email.of(email))));
+                ? runnerWithInbox.runOnce(id, complete, new CompletePurge.Input(sagaId, () -> read(email)))
+                : runnerWithInbox.runOnce(id, compensate, new CompensatePurge.Input(sagaId, () -> read(email))));
     }
 
-    private static UUID sagaOf(String raw) {
-        if (raw == null) {
-            return null;
-        }
+    private static Email read(Optional<String> email) {
+        return email.map(Email::of).orElseThrow(InvalidEmailException::missing);
+    }
+
+    private static Optional<UUID> sagaOf(String raw) {
         try {
-            return UUID.fromString(raw);
+            return Optional.ofNullable(raw).map(UUID::fromString);
         } catch (IllegalArgumentException notASagaId) {
-            return null;
+            return Optional.empty();
         }
     }
 }

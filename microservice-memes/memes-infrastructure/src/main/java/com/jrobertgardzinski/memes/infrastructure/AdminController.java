@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -55,17 +56,12 @@ class AdminController {
                           @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER) String caller,
                           @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_ROLES,
                                   required = false) Set<String> roles) {
-        if (!isAdmin(roles)) {
-            return refused();
-        }
-        String text = body.get("memes");
-        if (text == null || text.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "MISSING_RULE",
-                    "detail", "expected {\"memes\": \"DELETE|ANONYMIZE_AUTHOR|KEEP_POPULAR_ANONYMIZED:n\"}"));
-        }
-        return switch (policy.set(text, caller, true)) {
+        return switch (policy.set(Optional.ofNullable(body.get("memes")), caller, isAdmin(roles))) {
             case SetPurgePolicy.Result.Overridden overridden ->
                     ResponseEntity.ok(Map.of("status", "OVERRIDDEN", "memes", overridden.rule().asText()));
+            case SetPurgePolicy.Result.MissingRule missing -> ResponseEntity.badRequest()
+                    .body(Map.of("status", "MISSING_RULE",
+                            "detail", "expected {\"memes\": \"DELETE|ANONYMIZE_AUTHOR|KEEP_POPULAR_ANONYMIZED:n\"}"));
             case SetPurgePolicy.Result.InvalidRule invalid -> ResponseEntity.badRequest()
                     .body(Map.of("status", "INVALID_RULE", "detail", invalid.why()));
             case SetPurgePolicy.Result.NotAnAdmin notAnAdmin -> refused();

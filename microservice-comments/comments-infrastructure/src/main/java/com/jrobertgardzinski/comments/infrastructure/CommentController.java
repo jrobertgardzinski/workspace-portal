@@ -65,20 +65,18 @@ class CommentController {
                           @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER_ID)
                           com.jrobertgardzinski.identity.UserId authorId,
                           @RequestBody CommentRequest request) {
-        if (request.text() == null || request.text().isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "INVALID_COMMENT"));
-        }
-        if (request.text().length() > Comment.MAX_LENGTH) {
-            return ResponseEntity.badRequest().body(Map.of("status", "COMMENT_TOO_LONG",
-                    "maxLength", Comment.MAX_LENGTH));
-        }
         if (!commentRate.tryAcquire(authorId.toString())) {
             return ResponseEntity.status(429).header("Retry-After", "60")
                     .body(Map.of("status", "RATE_LIMITED", "detail", "you are commenting too fast"));
         }
-        return switch (comments.add(memeId, authorId, request.text())) {
+        return switch (comments.add(memeId, authorId, Optional.ofNullable(request.text()))) {
             case AddComment.Result.Added added ->
                     ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", added.comment().id()));
+            case AddComment.Result.MissingText missing ->
+                    ResponseEntity.badRequest().body(Map.of("status", "INVALID_COMMENT"));
+            case AddComment.Result.TextTooLong tooLong ->
+                    ResponseEntity.badRequest().body(Map.of("status", "COMMENT_TOO_LONG",
+                            "maxLength", tooLong.maxLength()));
             case AddComment.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
         };
     }
@@ -130,17 +128,13 @@ class CommentController {
                            @RequestBody HideRequest request,
                            @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_ROLES,
                                    required = false) java.util.Set<String> roles) {
-        if (request.hidden() == null) {
-            // an absent flag is a malformed request, not a request to reveal — refuse it loudly
-            // instead of silently defaulting to false
-            return ResponseEntity.badRequest().body(Map.of("status", "MISSING_HIDDEN",
-                    "detail", "the body must carry hidden: true or false"));
-        }
         boolean moderator = roles != null && (roles.contains("MODERATOR") || roles.contains("ADMIN"));
-        boolean hidden = request.hidden();
+        Optional<Boolean> hidden = Optional.ofNullable(request.hidden());
         HideComment.Result result = comments.hide(memeId, commentId, hidden, moderator);
         return switch (result.status()) {
-            case UPDATED -> ResponseEntity.ok(Map.of("status", hidden ? "HIDDEN" : "REVEALED", "id", commentId));
+            case UPDATED -> ResponseEntity.ok(Map.of("status", hidden.get() ? "HIDDEN" : "REVEALED", "id", commentId));
+            case MISSING_FLAG -> ResponseEntity.badRequest().body(Map.of("status", "MISSING_HIDDEN",
+                    "detail", "the body must carry hidden: true or false"));
             case FORBIDDEN -> ResponseEntity.status(403).body(Map.of("status", "NOT_A_MODERATOR",
                     "detail", "only a moderator can hide a comment"));
             case NO_SUCH_COMMENT -> ResponseEntity.notFound().build();
@@ -153,7 +147,7 @@ class CommentController {
                            @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER_ID)
                            com.jrobertgardzinski.identity.UserId voter,
                            @RequestBody VoteRequest request) {
-        return switch (comments.vote(memeId, commentId, voter, request.direction())) {
+        return switch (comments.vote(memeId, commentId, voter, Optional.ofNullable(request.direction()))) {
             case VoteOnComment.Result.Tallied tallied -> {
                 Map<String, Object> body = new HashMap<>();
                 body.put("score", tallied.tally().score());

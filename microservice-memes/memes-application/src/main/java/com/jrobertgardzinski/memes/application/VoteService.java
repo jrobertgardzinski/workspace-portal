@@ -30,21 +30,36 @@ public final class VoteService {
         this.showMemeScores = showMemeScores;
     }
 
-    /** @param direction the voter's word: up or down, in any case; anything else is refused by name */
-    public CastVote.Result vote(String memeId, UserId voter, String direction) {
-        return runner.run(castVote, new CastVote.Input(memeId, voter,
-                () -> VoteDirection.valueOf(String.valueOf(direction).trim().toUpperCase(Locale.ROOT))));
+    /** @param direction the voter's word: up or down, in any case; anything else, or nothing, is refused by name */
+    public CastVote.Result vote(String memeId, UserId voter, Optional<String> direction) {
+        return runner.run(
+                castVote,
+                new CastVote.Input(
+                        memeId,
+                        voter,
+                        () -> direction
+                                .map(word -> VoteDirection.valueOf(word.trim().toUpperCase(Locale.ROOT)))
+                                .orElseThrow(IllegalArgumentException::new)));
     }
 
     public ShowMemeVote.Result tally(String memeId, Optional<UserId> viewer) {
-        return runner.run(showMemeVote, new ShowMemeVote.Input(memeId, viewer));
+        return runner.run(
+                showMemeVote,
+                new ShowMemeVote.Input(
+                        memeId,
+                        viewer));
     }
 
     public RankMemes.Result hot() {
-        return runner.run(rankMemes, new RankMemes.Input());
+        return runner.run(
+                rankMemes,
+                new RankMemes.Input());
     }
 
     public ShowMemeScores.Result scores(Collection<String> memeIds) {
-        return runner.run(showMemeScores, new ShowMemeScores.Input(memeIds));
+        return runner.run(
+                showMemeScores,
+                new ShowMemeScores.Input(
+                        memeIds));
     }
 }

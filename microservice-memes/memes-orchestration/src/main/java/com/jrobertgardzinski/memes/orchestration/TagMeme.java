@@ -9,6 +9,7 @@ import com.jrobertgardzinski.orchestration.AllOrNothing;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -26,15 +27,20 @@ public final class TagMeme extends AllOrNothing<TagMeme.Input, TagMeme.Result> {
      * @param caller who curates: an id, not an address. An address moves and is handed on to
      *               whoever registers it next, so authorising a curation by one would refuse a
      *               renamed author their own meme and let the address's next owner rewrite it.
-     * @param tags   the tags as the caller spelt them, read only once the caller has been found to
-     *               be the author: a stranger is told NOT_THE_AUTHOR whatever they sent
+     * @param tags   the tags as the caller spelt them, or nothing when no list was sent; read only once
+     *               the caller has been found to be the author: a stranger is told NOT_THE_AUTHOR
+     *               whatever they sent
      */
-    public record Input(String memeId, UserId caller, Supplier<List<Tag>> tags) {
+    public record Input(String memeId, UserId caller, Optional<Supplier<List<Tag>>> tags) {
     }
 
     public sealed interface Result {
 
         record Tagged(Set<Tag> tags) implements Result {
+        }
+
+        /** No list was sent: an empty one clears the tags, and this is not that. */
+        record MissingTags() implements Result {
         }
 
         record NoSuchMeme() implements Result {
@@ -63,6 +69,9 @@ public final class TagMeme extends AllOrNothing<TagMeme.Input, TagMeme.Result> {
 
     @Override
     protected Result execute(Input input) {
+        if (input.tags().isEmpty()) {
+            return new Result.MissingTags();
+        }
         // findMetadata(), not find(): tagging needs to know who the author is, not what the picture
         // looks like — and a meme whose bytes are missing from the active store must still be
         // curatable by its owner
@@ -75,7 +84,7 @@ public final class TagMeme extends AllOrNothing<TagMeme.Input, TagMeme.Result> {
         }
         Set<Tag> parsed;
         try {
-            parsed = new LinkedHashSet<>(input.tags().get());
+            parsed = new LinkedHashSet<>(input.tags().get().get());
         } catch (IllegalArgumentException illegalTag) {
             return new Result.InvalidTag(illegalTag.getMessage());
         }

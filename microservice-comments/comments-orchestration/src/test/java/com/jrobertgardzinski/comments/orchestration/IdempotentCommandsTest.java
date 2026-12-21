@@ -13,6 +13,7 @@ import com.jrobertgardzinski.comments.domain.FakeCommentVotes;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.comments.domain.Comment;
+import com.jrobertgardzinski.comments.domain.CommentText;
 import com.jrobertgardzinski.voting.VoteDirection;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
@@ -150,7 +151,7 @@ class IdempotentCommandsTest {
         // in this map, which is not "every command" however the javadoc read
         c.put("hide a comment (moderator)",
                 w -> Direct.run(new HideComment(w.repository, w.moderation),
-                        new HideComment.Input("m1", "c1", true, true)));
+                        new HideComment.Input("m1", "c1", Optional.of(true), true)));
         c.put("mark a leaver's comments for erasure",
                 w -> new MarkUserCommentsForErasure(w.erasure, CLOCK).execute(ALICE));
         c.put("compensate: mark, then restore",
@@ -209,12 +210,12 @@ class IdempotentCommandsTest {
         World once = new World();
         MemeDirectory anyMeme = memeId -> true;
         Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, once.repository),
-                new AddComment.Input("m1", SOMEBODY, "hello"));
+                new AddComment.Input("m1", SOMEBODY, () -> Optional.of(CommentText.of("hello"))));
         World twice = new World();
         Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, twice.repository),
-                new AddComment.Input("m1", SOMEBODY, "hello"));
+                new AddComment.Input("m1", SOMEBODY, () -> Optional.of(CommentText.of("hello"))));
         Direct.run(new AddComment(Direct.TRANSACTIONS, anyMeme, twice.repository),
-                new AddComment.Input("m1", SOMEBODY, "hello"));
+                new AddComment.Input("m1", SOMEBODY, () -> Optional.of(CommentText.of("hello"))));
         assertNotEquals(once.repository.countByMeme("m1"), twice.repository.countByMeme("m1"),
                 "two identical calls are two comments — the exception the ADR names, proven");
     }

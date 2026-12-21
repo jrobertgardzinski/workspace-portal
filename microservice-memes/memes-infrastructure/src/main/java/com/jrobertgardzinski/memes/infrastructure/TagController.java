@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The tagging boundary: the author curates their meme's tag set (PUT-like replace via POST),
@@ -36,12 +37,11 @@ class TagController {
                           @RequestAttribute(RequireSignInFilter.AUTHENTICATED_USER_ID)
                           com.jrobertgardzinski.identity.UserId caller,
                           @RequestBody TagsRequest request) {
-        if (request.tags() == null) {
-            return ResponseEntity.badRequest().body(Map.of("status", "TAGS_REQUIRED"));
-        }
-        return switch (tagging.tag(memeId, caller, request.tags())) {
+        return switch (tagging.tag(memeId, caller, Optional.ofNullable(request.tags()))) {
             case TagMeme.Result.Tagged tagged -> ResponseEntity.ok(Map.of("tags",
                     tagged.tags().stream().map(Tag::value).sorted().toList()));
+            case TagMeme.Result.MissingTags missing ->
+                    ResponseEntity.badRequest().body(Map.of("status", "TAGS_REQUIRED"));
             case TagMeme.Result.NoSuchMeme noSuchMeme -> ResponseEntity.notFound().build();
             case TagMeme.Result.NotTheAuthor notTheAuthor -> ResponseEntity.status(403).body(Map.of(
                     "status", "NOT_THE_AUTHOR",

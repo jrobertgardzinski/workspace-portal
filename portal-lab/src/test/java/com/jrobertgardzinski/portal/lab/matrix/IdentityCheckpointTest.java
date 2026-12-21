@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -70,7 +71,7 @@ class IdentityCheckpointTest {
         // the portal gave up on the first closure (by hand: offboarding's clock is stage 5's), and
         // alice's account was given back; then the deletion begins again
         world.identity().runner().run(world.identity().compensatePurge(),
-                new CompensatePurge.Input(null, () -> World.ALICE));
+                new CompensatePurge.Input(Optional.empty(), () -> World.ALICE));
         world.identity().beginAccountDeletion(true).execute(AccountClosure.requestedByOwner(World.ALICE));
 
         List<Message.AccountDeletionRequested> facts = world.wire().posted().stream()

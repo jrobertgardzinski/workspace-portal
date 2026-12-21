@@ -146,7 +146,7 @@ class TagMemeTest {
 
     private TagMeme.Result tag(String memeId, UserId caller, String... raw) {
         return Direct.run(tagMeme, new TagMeme.Input(memeId, caller,
-                () -> java.util.Arrays.stream(raw).map(Tag::of).toList()));
+                Optional.of(() -> java.util.Arrays.stream(raw).map(Tag::of).toList())));
     }
 
     private List<String> search(String tag) {

@@ -6,6 +6,8 @@ import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.voting.VoteDirection;
 import org.junit.jupiter.api.Nested;
 
+import java.util.Optional;
+
 import static com.jrobertgardzinski.comments.orchestration.CommentsWorld.ALICE;
 import static com.jrobertgardzinski.comments.orchestration.CommentsWorld.COMMENT;
 import static com.jrobertgardzinski.comments.orchestration.CommentsWorld.MEME;
@@ -73,7 +75,7 @@ class AllOrNothingScenariosContractTest {
 
         @Override
         protected HideComment.Input input() {
-            return new HideComment.Input(MEME, COMMENT, true, true);
+            return new HideComment.Input(MEME, COMMENT, Optional.of(true), true);
         }
     }
 }

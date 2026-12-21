@@ -4,6 +4,7 @@ import com.jrobertgardzinski.memes.domain.PurgePolicyOverride;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.purge.PurgeRule;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -16,16 +17,21 @@ import java.util.function.Supplier;
 public final class SetPurgePolicy extends AllOrNothing<SetPurgePolicy.Input, SetPurgePolicy.Result> {
 
     /**
-     * @param rule          the rule as the administrator spelt it, read only for an administrator
+     * @param rule          the rule as the administrator spelt it, or nothing when they sent none;
+     *                      read only for an administrator
      * @param caller        who sets it, as the audit keeps it
      * @param callerIsAdmin whether the boundary found the ADMIN role on the caller
      */
-    public record Input(Supplier<PurgeRule> rule, String caller, boolean callerIsAdmin) {
+    public record Input(Supplier<Optional<PurgeRule>> rule, String caller, boolean callerIsAdmin) {
     }
 
     public sealed interface Result {
 
         record Overridden(PurgeRule rule) implements Result {
+        }
+
+        /** No rule was sent, or a blank one. */
+        record MissingRule() implements Result {
         }
 
         /** The text names no rule; {@code why} is the rule's own complaint. */
@@ -47,13 +53,16 @@ public final class SetPurgePolicy extends AllOrNothing<SetPurgePolicy.Input, Set
         if (!input.callerIsAdmin()) {
             return new Result.NotAnAdmin();
         }
-        PurgeRule rule;
+        Optional<PurgeRule> rule;
         try {
             rule = input.rule().get();
         } catch (IllegalArgumentException invalid) {
             return new Result.InvalidRule(invalid.getMessage());
         }
-        override.set(rule, input.caller());
-        return new Result.Overridden(rule);
+        if (rule.isEmpty()) {
+            return new Result.MissingRule();
+        }
+        override.set(rule.get(), input.caller());
+        return new Result.Overridden(rule.get());
     }
 }

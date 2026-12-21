@@ -16,6 +16,8 @@ public final class ErasureBacklogService {
     }
 
     public Observation.ErasureBacklog watch() {
-        return runner.run(watchErasureBacklog, new WatchErasureBacklog.Input());
+        return runner.run(
+                watchErasureBacklog,
+                new WatchErasureBacklog.Input());
     }
 }

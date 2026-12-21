@@ -90,7 +90,7 @@ class MemeController {
         // and a NEGATIVE offset reaches the database as a broken statement (a bare 500) instead
         // of the empty page an out-of-range page honestly is
         long offset = (long) Math.max(0, page) * limit;
-        return switch (gallery.gallery(tag, offset, limit)) {
+        return switch (gallery.gallery(Optional.ofNullable(tag), offset, limit)) {
             case ShowGallery.Result.Page shown -> ResponseEntity.ok(shown.tiles().stream()
                     .map(tile -> Map.of("id", tile.memeId(), "nsfw", tile.nsfw())).toList());
             case ShowGallery.Result.InvalidTag invalid ->
@@ -248,20 +248,11 @@ class MemeController {
                                @RequestAttribute(name = RequireSignInFilter.AUTHENTICATED_ROLES,
                                        required = false) java.util.Set<String> roles) {
         boolean moderator = roles != null && (roles.contains("MODERATOR") || roles.contains("ADMIN"));
-        Boolean stated = body.get("nsfw");
-        if (stated == null) {
-            // NOT STATED is not the same as false. A missing key, an explicit null or a misspelled
-            // one used to fold into the unflag command, whose adapter runs an unconditional DELETE
-            // FROM meme_flags — so a flag-ON that lost its field in transit was answered 200
-            // {"nsfw": false}, the blur came off the tile, and the moderator read the 200 as
-            // "marked". The two sibling map-bodied endpoints here already refuse the unstated
-            // field (AdminController's MISSING_RULE, VoteController's INVALID_DIRECTION).
-            return ResponseEntity.badRequest().body(Map.of("status", "MISSING_FLAG",
+        Optional<Boolean> stated = Optional.ofNullable(body.get("nsfw"));
+        return switch (gallery.flag(id, stated, moderator)) {
+            case FLAGGED -> ResponseEntity.ok(Map.of("id", id, "nsfw", stated.get()));
+            case MISSING_FLAG -> ResponseEntity.badRequest().body(Map.of("status", "MISSING_FLAG",
                     "detail", "expected {\"nsfw\": true|false}"));
-        }
-        boolean nsfw = stated;
-        return switch (gallery.flag(id, nsfw, moderator)) {
-            case FLAGGED -> ResponseEntity.ok(Map.of("id", id, "nsfw", nsfw));
             case NOT_A_MODERATOR -> ResponseEntity.status(403).body(Map.of("status", "NOT_A_MODERATOR"));
             case NO_SUCH_MEME -> ResponseEntity.notFound().build();
         };

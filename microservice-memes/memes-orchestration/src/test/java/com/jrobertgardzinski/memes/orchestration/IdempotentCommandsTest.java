@@ -152,7 +152,7 @@ class IdempotentCommandsTest {
         c.put("delete a meme that is not there", w -> new DeleteMeme(w.memeRepository,
                 w.voteRepository, w.index, w.tagRepository, w.memeEvents).execute("ghost"));
         c.put("flag a meme NSFW (moderator)", w -> Direct.run(new FlagMeme(w.memeRepository, w.flags),
-                new FlagMeme.Input("m2", true, true)));
+                new FlagMeme.Input("m2", Optional.of(true), true)));
         c.put("take a meme down (its author)", w -> Direct.run(new TakeMemeDown(w.memeRepository,
                         new DeleteMeme(w.memeRepository, w.voteRepository, w.index, w.tagRepository, w.memeEvents)),
                 new TakeMemeDown.Input("m1", ALICE, false)));

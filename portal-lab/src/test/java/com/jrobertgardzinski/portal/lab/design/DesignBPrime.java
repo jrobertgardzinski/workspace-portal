@@ -280,8 +280,8 @@ public final class DesignBPrime {
         return fate;
     }
 
-    private static UUID securitySagaOf(Message.ContentHidden hidden) {
-        return hidden.securitySagaId() == null ? null : UUID.fromString(hidden.securitySagaId());
+    private static Optional<UUID> securitySagaOf(Message.ContentHidden hidden) {
+        return Optional.ofNullable(hidden.securitySagaId()).map(UUID::fromString);
     }
 
     private static String topicOf(String participant) {

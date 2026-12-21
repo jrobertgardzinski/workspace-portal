@@ -57,7 +57,7 @@ class HideCommentRaceTest {
     @DisplayName("a comment deleted mid-hide reads as 'no such comment', not as an error")
     void deleted_mid_hide_is_no_such_comment() {
         HideComment.Result result = Direct.run(new HideComment(repository, commentGoneMidHide),
-                new HideComment.Input("m1", "c1", true, true));
+                new HideComment.Input("m1", "c1", Optional.of(true), true));
 
         assertEquals(HideComment.Status.NO_SUCH_COMMENT, result.status(),
                 "the FK refusal must collapse into the same answer as a failed existence check");

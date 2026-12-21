@@ -138,7 +138,9 @@ public class EventsRouter {
      * there is nothing left to sweep up.
      */
     public void sweepOverdue() {
-        SweepOverdueSagas.Result.Swept swept = switch (runner.run(sweep, new SweepOverdueSagas.Input())) {
+        SweepOverdueSagas.Result.Swept swept = switch (runner.run(
+                sweep,
+                new SweepOverdueSagas.Input())) {
             case SweepOverdueSagas.Result.Swept found -> found;
         };
         for (Retry retry : swept.retries()) {
@@ -174,13 +176,15 @@ public class EventsRouter {
      * deletion goes ahead without it.
      */
     private void onDeletionRequested(Envelope fact) {
-        OpenOffboarding.Result opened = runner.run(open, new OpenOffboarding.Input(
-                () -> valueOf(fact.requiredUuid("id")),
-                () -> valueOf(fact.requiredText("email")),
-                () -> valueOf(fact.optionalUuid("sagaId")),
-                () -> policyOf(fact),
-                () -> userIdOf(fact),
-                () -> ClosureInitiator.of(fact.node().path(ClosureMessages.Field.INITIATED_BY).asText()).wire()));
+        OpenOffboarding.Result opened = runner.run(
+                open,
+                new OpenOffboarding.Input(
+                        () -> valueOf(fact.requiredUuid("id")),
+                        () -> valueOf(fact.requiredText("email")),
+                        () -> valueOf(fact.optionalUuid("sagaId")),
+                        () -> policyOf(fact),
+                        () -> userIdOf(fact),
+                        () -> ClosureInitiator.of(fact.node().path(ClosureMessages.Field.INITIATED_BY).asText()).wire()));
         switch (opened) {
             case OpenOffboarding.Result.Unplaceable unplaceable ->
                     LOG.warn("dropping a deletion fact this service cannot place ({}): {}",
@@ -201,10 +205,12 @@ public class EventsRouter {
     }
 
     private void onConfirmation(Envelope confirmation, String participant) {
-        RecordPurgeConfirmation.Result recorded = runner.run(record, new RecordPurgeConfirmation.Input(
-                () -> valueOf(confirmation.requiredUuid(ClosureMessages.Field.USER_ID)),
-                () -> valueOf(confirmation.optionalUuid("sagaId")),
-                () -> participant));
+        RecordPurgeConfirmation.Result recorded = runner.run(
+                record,
+                new RecordPurgeConfirmation.Input(
+                        () -> valueOf(confirmation.requiredUuid(ClosureMessages.Field.USER_ID)),
+                        () -> valueOf(confirmation.optionalUuid("sagaId")),
+                        () -> participant));
         switch (recorded) {
             case RecordPurgeConfirmation.Result.Unplaceable unplaceable ->
                     LOG.warn("dropping a {} confirmation this service cannot place ({}): {}",

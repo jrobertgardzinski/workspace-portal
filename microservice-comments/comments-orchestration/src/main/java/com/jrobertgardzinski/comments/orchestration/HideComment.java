@@ -17,11 +17,11 @@ import java.util.Optional;
  */
 public final class HideComment extends AllOrNothing<HideComment.Input, HideComment.Result> {
 
-    /** @param hidden the flag as the moderator stated it; a body that stated nothing never gets here */
-    public record Input(String memeId, String commentId, boolean hidden, boolean callerIsModerator) {
+    /** @param hidden the flag as the moderator stated it, or nothing when they stated none */
+    public record Input(String memeId, String commentId, Optional<Boolean> hidden, boolean callerIsModerator) {
     }
 
-    public enum Status { UPDATED, FORBIDDEN, NO_SUCH_COMMENT }
+    public enum Status { UPDATED, MISSING_FLAG, FORBIDDEN, NO_SUCH_COMMENT }
 
     /**
      * The outcome, in the shape its twin {@link DeleteComment} already uses: a record over the
@@ -43,7 +43,12 @@ public final class HideComment extends AllOrNothing<HideComment.Input, HideComme
     protected Result execute(Input input) {
         String memeId = input.memeId();
         String commentId = input.commentId();
-        boolean hidden = input.hidden();
+        // an absent flag is a malformed request, not a request to reveal — refused loudly instead of
+        // silently defaulting to false
+        if (input.hidden().isEmpty()) {
+            return new Result(Status.MISSING_FLAG);
+        }
+        boolean hidden = input.hidden().get();
         boolean callerIsModerator = input.callerIsModerator();
         if (!callerIsModerator) {
             return new Result(Status.FORBIDDEN);

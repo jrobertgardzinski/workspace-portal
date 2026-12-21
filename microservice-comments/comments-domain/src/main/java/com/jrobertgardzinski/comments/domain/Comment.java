@@ -25,16 +25,8 @@ import java.util.Optional;
 public record Comment(String id, String memeId, Optional<UserId> authorId, String text,
                       CommentStatus status, Instant markedForErasureAt) {
 
-    /** The longest a comment may be. A hard domain rule, not server policy. */
-    public static final int MAX_LENGTH = 2000;
-
     public Comment {
-        if (text.isBlank()) {
-            throw new IllegalArgumentException("text must not be blank");
-        }
-        if (text.length() > MAX_LENGTH) {
-            throw new IllegalArgumentException("a comment is at most " + MAX_LENGTH + " characters");
-        }
+        CommentText.of(text);   // refuses what is no comment's text, whoever builds the comment
         // the mark and its instant exist together or not at all; the schema repeats this as a
         // CHECK constraint, because rows are also written by migrations and by humans at a prompt
         if ((status == CommentStatus.PENDING_ERASURE) != (markedForErasureAt != null)) {

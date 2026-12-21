@@ -10,7 +10,7 @@ public record Caller(String email, UserId userId) {
     /** Empty when the subject is not an id: a token from before the cutover names nobody here. */
     static Optional<UserId> userIdFrom(String subject) {
         try {
-            return Optional.of(UserId.of(subject));
+            return Optional.ofNullable(subject).map(UserId::of);
         } catch (IllegalArgumentException notAnId) {
             return Optional.empty();
         }

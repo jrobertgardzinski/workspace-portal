@@ -28,7 +28,6 @@ class PurgeRuleTest {
         assertThrows(IllegalArgumentException.class, () -> PurgeRule.parse("EXPLODE"));
         assertThrows(IllegalArgumentException.class, () -> PurgeRule.parse("KEEP_POPULAR_ANONYMIZED:abc"));
         assertThrows(IllegalArgumentException.class, () -> PurgeRule.parse("KEEP_POPULAR_ANONYMIZED:0"));
-        assertThrows(IllegalArgumentException.class, () -> PurgeRule.parse(null));
     }
 
     @Test

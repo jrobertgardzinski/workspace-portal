@@ -9,6 +9,7 @@ import com.jrobertgardzinski.voting.VoteDirection;
 import org.junit.jupiter.api.Nested;
 
 import java.util.List;
+import java.util.Optional;
 
 import static com.jrobertgardzinski.memes.orchestration.MemesWorld.ALICE;
 import static com.jrobertgardzinski.memes.orchestration.MemesWorld.MEME;
@@ -61,7 +62,7 @@ class AllOrNothingScenariosContractTest {
 
         @Override
         protected FlagMeme.Input input() {
-            return new FlagMeme.Input(MEME, true, true);
+            return new FlagMeme.Input(MEME, Optional.of(true), true);
         }
     }
 
@@ -76,7 +77,7 @@ class AllOrNothingScenariosContractTest {
 
         @Override
         protected TagMeme.Input input() {
-            return new TagMeme.Input(MEME, ALICE, () -> List.of(Tag.of("dogs")));
+            return new TagMeme.Input(MEME, ALICE, Optional.of(() -> List.of(Tag.of("dogs"))));
         }
     }
 
@@ -109,7 +110,7 @@ class AllOrNothingScenariosContractTest {
 
         @Override
         protected SetPurgePolicy.Input input() {
-            return new SetPurgePolicy.Input(() -> new PurgeRule.AnonymizeAuthor(), "root", true);
+            return new SetPurgePolicy.Input(() -> Optional.of(new PurgeRule.AnonymizeAuthor()), "root", true);
         }
     }
 

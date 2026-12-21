@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.comments.application;
 
+import com.jrobertgardzinski.comments.domain.CommentText;
 import com.jrobertgardzinski.comments.orchestration.AddComment;
 import com.jrobertgardzinski.comments.orchestration.DeleteComment;
 import com.jrobertgardzinski.comments.orchestration.HideComment;
@@ -38,25 +39,57 @@ public final class CommentService {
         this.hideComment = hideComment;
     }
 
-    public AddComment.Result add(String memeId, UserId author, String text) {
-        return runner.run(addComment, new AddComment.Input(memeId, author, text));
+    /** @param text what the author wrote, when they wrote anything; text too long for a comment is refused by name */
+    public AddComment.Result add(String memeId, UserId author, Optional<String> text) {
+        return runner.run(
+                addComment,
+                new AddComment.Input(
+                        memeId,
+                        author,
+                        () -> text.filter(written -> !written.isBlank()).map(CommentText::of)));
     }
 
     public ListComments.Page list(String memeId, Optional<UserId> viewer, int offset, int limit) {
-        return runner.run(listComments, new ListComments.Input(memeId, viewer, offset, limit));
+        return runner.run(
+                listComments,
+                new ListComments.Input(
+                        memeId,
+                        viewer,
+                        offset,
+                        limit));
     }
 
-    /** @param direction the voter's word: up or down, in any case; anything else is refused by name */
-    public VoteOnComment.Result vote(String memeId, String commentId, UserId voter, String direction) {
-        return runner.run(voteOnComment, new VoteOnComment.Input(memeId, commentId, voter,
-                () -> VoteDirection.valueOf(String.valueOf(direction).trim().toUpperCase(Locale.ROOT))));
+    /** @param direction the voter's word: up or down, in any case; anything else, or nothing, is refused by name */
+    public VoteOnComment.Result vote(String memeId, String commentId, UserId voter, Optional<String> direction) {
+        return runner.run(
+                voteOnComment,
+                new VoteOnComment.Input(
+                        memeId,
+                        commentId,
+                        voter,
+                        () -> direction
+                                .map(word -> VoteDirection.valueOf(word.trim().toUpperCase(Locale.ROOT)))
+                                .orElseThrow(IllegalArgumentException::new)));
     }
 
     public DeleteComment.Result delete(String memeId, String commentId, UserId caller, boolean callerIsModerator) {
-        return runner.run(deleteComment, new DeleteComment.Input(memeId, commentId, caller, callerIsModerator));
+        return runner.run(
+                deleteComment,
+                new DeleteComment.Input(
+                        memeId,
+                        commentId,
+                        caller,
+                        callerIsModerator));
     }
 
-    public HideComment.Result hide(String memeId, String commentId, boolean hidden, boolean callerIsModerator) {
-        return runner.run(hideComment, new HideComment.Input(memeId, commentId, hidden, callerIsModerator));
+    /** @param hidden the flag as the moderator stated it, when they stated one */
+    public HideComment.Result hide(String memeId, String commentId, Optional<Boolean> hidden, boolean callerIsModerator) {
+        return runner.run(
+                hideComment,
+                new HideComment.Input(
+                        memeId,
+                        commentId,
+                        hidden,
+                        callerIsModerator));
     }
 }

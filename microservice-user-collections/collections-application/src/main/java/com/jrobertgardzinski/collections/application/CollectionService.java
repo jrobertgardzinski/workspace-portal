@@ -29,14 +29,30 @@ public final class CollectionService {
     }
 
     public SaveItem.Result save(UserId user, String collection, String itemType, String itemId) {
-        return runner.run(saveItem, new SaveItem.Input(user, collection, itemType, itemId));
+        return runner.run(
+                saveItem,
+                new SaveItem.Input(
+                        user,
+                        collection,
+                        itemType,
+                        itemId));
     }
 
     public RemoveItem.Result remove(UserId user, String collection, String itemType, String itemId) {
-        return runner.run(removeItem, new RemoveItem.Input(user, collection, itemType, itemId));
+        return runner.run(
+                removeItem,
+                new RemoveItem.Input(
+                        user,
+                        collection,
+                        itemType,
+                        itemId));
     }
 
     public ListItems.Listing list(UserId user, String collection) {
-        return runner.run(listItems, new ListItems.Input(user, collection));
+        return runner.run(
+                listItems,
+                new ListItems.Input(
+                        user,
+                        collection));
     }
 }

@@ -19,6 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -111,5 +112,42 @@ class ModerationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(body).get("id").asText();
+    }
+
+    @Test
+    @DisplayName("tags nobody sent are refused before anyone asks whose meme it is")
+    void missing_tags_are_refused() throws Exception {
+        for (String body : new String[]{"{}", "{\"tags\":null}"}) {
+            mockMvc.perform(post("/memes/{id}/tags", "ghost")
+                            .header("Authorization", "Bearer " + TestAuthConfig.VALID_TOKEN)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value("TAGS_REQUIRED"));
+        }
+    }
+
+    @Test
+    @DisplayName("a purge rule nobody sent is refused, but only an administrator hears that")
+    void a_missing_purge_rule_is_refused() throws Exception {
+        for (String body : new String[]{"{}", "{\"memes\":null}", "{\"memes\":\"  \"}"}) {
+            mockMvc.perform(put("/admin/purge-policy")
+                            .header("Authorization", "Bearer " + TestAuthConfig.ADMIN_TOKEN)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value("MISSING_RULE"));
+            mockMvc.perform(put("/admin/purge-policy")
+                            .header("Authorization", "Bearer " + TestAuthConfig.VALID_TOKEN)
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    @DisplayName("a vote without a direction is refused")
+    void a_vote_without_a_direction_is_refused() throws Exception {
+        mockMvc.perform(post("/memes/{id}/votes", upload(TestAuthConfig.VALID_TOKEN))
+                        .header("Authorization", "Bearer " + TestAuthConfig.SECOND_TOKEN)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -6,6 +6,8 @@ import com.jrobertgardzinski.memes.orchestration.ShowPurgePolicy;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.purge.PurgeRule;
 
+import java.util.Optional;
+
 /** The bridge for the administrators' dial: what becomes of a leaver's memes when they said nothing. */
 public final class PurgePolicyService {
 
@@ -23,15 +25,27 @@ public final class PurgePolicyService {
     }
 
     public ShowPurgePolicy.Result current(boolean callerIsAdmin) {
-        return runner.run(showPurgePolicy, new ShowPurgePolicy.Input(callerIsAdmin));
+        return runner.run(
+                showPurgePolicy,
+                new ShowPurgePolicy.Input(
+                        callerIsAdmin));
     }
 
-    /** @param rule the rule as the administrator spelt it; text that names no rule is refused by name */
-    public SetPurgePolicy.Result set(String rule, String caller, boolean callerIsAdmin) {
-        return runner.run(setPurgePolicy, new SetPurgePolicy.Input(() -> PurgeRule.parse(rule), caller, callerIsAdmin));
+    /** @param rule the rule as the administrator spelt it, when they sent one; text that names no rule is refused by name */
+    public SetPurgePolicy.Result set(Optional<String> rule, String caller, boolean callerIsAdmin) {
+        return runner.run(
+                setPurgePolicy,
+                new SetPurgePolicy.Input(
+                        () -> rule.filter(text -> !text.isBlank()).map(PurgeRule::parse),
+                        caller,
+                        callerIsAdmin));
     }
 
     public ClearPurgePolicy.Result clear(String caller, boolean callerIsAdmin) {
-        return runner.run(clearPurgePolicy, new ClearPurgePolicy.Input(caller, callerIsAdmin));
+        return runner.run(
+                clearPurgePolicy,
+                new ClearPurgePolicy.Input(
+                        caller,
+                        callerIsAdmin));
     }
 }
