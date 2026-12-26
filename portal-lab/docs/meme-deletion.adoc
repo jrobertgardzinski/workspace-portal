@@ -4,7 +4,7 @@
 :toc-title: Spis treści
 :source-highlighter: rouge
 :webfonts!:
-:test: {playground}/deletion/MemeDeletionTest.java
+:test: ../src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/MemeDeletionTest.java
 
 Anna usuwa swojego mema. Bob go skomentował, a potem zapisał i mema, i swój komentarz.
 Jedna decyzja Anny dotyka więc trzech kontekstów: memów, komentarzy i zapisanych.
