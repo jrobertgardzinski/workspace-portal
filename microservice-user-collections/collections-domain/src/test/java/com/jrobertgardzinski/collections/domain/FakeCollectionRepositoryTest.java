@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.collections.domain;
 
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

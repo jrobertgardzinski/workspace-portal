@@ -2,8 +2,8 @@ package com.jrobertgardzinski.offboarding.orchestration;
 
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
-import com.jrobertgardzinski.orchestration.test.AllOrNothingContract;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.contract.AllOrNothingContract;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 
 import java.util.Optional;
 import java.util.UUID;

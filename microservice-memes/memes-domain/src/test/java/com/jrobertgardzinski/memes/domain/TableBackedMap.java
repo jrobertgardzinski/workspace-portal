@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.memes.domain;
 
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 
 import java.util.AbstractMap;
 import java.util.AbstractSet;

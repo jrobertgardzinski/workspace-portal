@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.portal.closure;
 
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 import com.jrobertgardzinski.portal.closure.Arrangement.DistributedTransaction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

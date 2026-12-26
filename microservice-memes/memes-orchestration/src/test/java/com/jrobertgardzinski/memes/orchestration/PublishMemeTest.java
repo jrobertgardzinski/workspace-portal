@@ -125,7 +125,7 @@ class PublishMemeTest {
     @Test
     @DisplayName("step by step: the claim commits on its own, then the save on its own")
     void the_claim_and_the_save_are_two_steps() throws Exception {
-        var database = new com.jrobertgardzinski.orchestration.test.FakeTransactions();
+        var database = new com.jrobertgardzinski.orchestration.test.database.FakeTransactions();
         PublishMeme stepping = new PublishMeme(database, new WebImageOptimizer(new ImageLimits(1024)),
                 repository, contentIndex, objects);
 

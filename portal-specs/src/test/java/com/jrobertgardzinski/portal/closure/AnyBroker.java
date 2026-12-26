@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.portal.closure;
 
-import com.jrobertgardzinski.orchestration.test.Broker;
-import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
+import com.jrobertgardzinski.orchestration.test.messaging.Broker;
+import com.jrobertgardzinski.orchestration.test.messaging.InMemoryOutbox;
 
 import java.util.ArrayList;
 import java.util.Comparator;

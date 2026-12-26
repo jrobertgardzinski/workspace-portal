@@ -3,7 +3,7 @@ package com.jrobertgardzinski.collections.orchestration;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 
 import java.util.List;
 

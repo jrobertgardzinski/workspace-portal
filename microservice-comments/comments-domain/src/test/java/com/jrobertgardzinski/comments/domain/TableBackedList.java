@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.comments.domain;
 
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 
 import java.util.AbstractList;
 import java.util.List;

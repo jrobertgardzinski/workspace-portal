@@ -1,8 +1,8 @@
 package com.jrobertgardzinski.collections.orchestration;
 
 import com.jrobertgardzinski.orchestration.AllOrNothing;
-import com.jrobertgardzinski.orchestration.test.AllOrNothingContract;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.contract.AllOrNothingContract;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 import org.junit.jupiter.api.Nested;
 
 import static com.jrobertgardzinski.collections.orchestration.CollectionsWorld.ALICE;

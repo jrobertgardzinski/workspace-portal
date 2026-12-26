@@ -2,8 +2,8 @@ package com.jrobertgardzinski.offboarding.orchestration;
 
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
-import com.jrobertgardzinski.orchestration.test.AllOrNothingContract;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.contract.AllOrNothingContract;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 
 import java.time.Duration;
 import java.util.UUID;

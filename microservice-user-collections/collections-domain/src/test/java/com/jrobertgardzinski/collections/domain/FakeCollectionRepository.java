@@ -1,8 +1,8 @@
 package com.jrobertgardzinski.collections.domain;
 
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 
 import java.time.Instant;
 import java.util.ArrayList;

@@ -1,6 +1,6 @@
 package com.jrobertgardzinski.comments.domain;
 
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 import com.jrobertgardzinski.voting.VoteDirection;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;

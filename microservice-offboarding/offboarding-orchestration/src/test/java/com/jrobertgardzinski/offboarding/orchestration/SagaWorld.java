@@ -3,8 +3,8 @@ package com.jrobertgardzinski.offboarding.orchestration;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
-import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.messaging.InMemoryOutbox;
 
 import java.time.Clock;
 import java.time.Instant;

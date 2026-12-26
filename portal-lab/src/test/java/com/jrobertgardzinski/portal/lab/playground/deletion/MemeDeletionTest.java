@@ -2,7 +2,7 @@ package com.jrobertgardzinski.portal.lab.playground.deletion;
 
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions.InjectedFailure;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions.InjectedFailure;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Comment;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Meme;
 import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Architecture;

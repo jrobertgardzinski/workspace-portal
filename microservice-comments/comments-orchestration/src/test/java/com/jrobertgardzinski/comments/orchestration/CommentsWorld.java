@@ -4,8 +4,8 @@ import com.jrobertgardzinski.comments.domain.FakeCommentRepository;
 import com.jrobertgardzinski.comments.domain.FakeCommentVotes;
 import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 import com.jrobertgardzinski.voting.VoteDirection;
 
 import java.util.List;

@@ -2,8 +2,8 @@ package com.jrobertgardzinski.memes.orchestration;
 
 import com.jrobertgardzinski.memes.tags.Tag;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
-import com.jrobertgardzinski.orchestration.test.AllOrNothingContract;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.contract.AllOrNothingContract;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 import com.jrobertgardzinski.purge.PurgeRule;
 import com.jrobertgardzinski.voting.VoteDirection;
 import org.junit.jupiter.api.Nested;

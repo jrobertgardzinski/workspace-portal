@@ -1,7 +1,7 @@
 package com.jrobertgardzinski.portal.closure;
 
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

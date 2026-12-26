@@ -2,8 +2,8 @@ package com.jrobertgardzinski.offboarding.domain;
 
 import com.jrobertgardzinski.closure.ClosureInitiator;
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
-import com.jrobertgardzinski.orchestration.test.FakeTransactions;
-import com.jrobertgardzinski.orchestration.test.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
+import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
 
 import java.time.Instant;
 import java.util.ArrayList;

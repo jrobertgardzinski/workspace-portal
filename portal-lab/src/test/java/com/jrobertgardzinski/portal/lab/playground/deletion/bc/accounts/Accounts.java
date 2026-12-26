@@ -4,7 +4,7 @@ import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
-import com.jrobertgardzinski.orchestration.test.InMemoryInbox;
+import com.jrobertgardzinski.orchestration.test.messaging.InMemoryInbox;
 import com.jrobertgardzinski.password.domain.HashedPassword;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountDeletionRequested;
