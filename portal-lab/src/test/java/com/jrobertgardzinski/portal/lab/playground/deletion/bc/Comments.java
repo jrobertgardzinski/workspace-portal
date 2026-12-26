@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
 import com.jrobertgardzinski.comments.deletion.CommentsDeletionParticipant;
 import com.jrobertgardzinski.comments.domain.FakeCommentRepository;
@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /** The comments BC: the real use cases on fake ports. */
-class Comments extends ContentService {
+public class Comments extends ContentService {
     private final FakeCommentRepository repository;
     private final MarkUserCommentsForErasure hide;
     private final RestoreUserComments restore;
@@ -29,7 +29,7 @@ class Comments extends ContentService {
     private final CommentsDeletionParticipant cascade;
     private final DeleteComment deleteComment;
 
-    Comments(Process process, Consumer<Object> publish) {
+    public Comments(Process process, Consumer<Object> publish) {
         super(process);
         repository = new FakeCommentRepository(process.database);
         hide = new MarkUserCommentsForErasure(repository, Clock.systemUTC());
@@ -43,53 +43,53 @@ class Comments extends ContentService {
     }
 
     @Override
-    void post(UserId author) {
+    public void post(UserId author) {
         String somebodysMeme = UUID.randomUUID().toString();
         write(somebodysMeme, author);
     }
 
-    String write(String memeId, UserId author) {
+    public String write(String memeId, UserId author) {
         String commentId = UUID.randomUUID().toString();
         repository.wrote(commentId, memeId, author);
         return commentId;
     }
 
-    void deleteComment(String memeId, String commentId, UserId author) {
+    public void deleteComment(String memeId, String commentId, UserId author) {
         new OrchestrationRunner(process.database)
                 .run(deleteComment, new DeleteComment.Input(memeId, commentId, author, false));
     }
 
     /** The meme is gone, so its thread goes. */
-    void on(MemeDeleted event) {
+    public void on(MemeDeleted event) {
         cascade.handle(event);
     }
 
-    boolean has(String commentId) {
+    public boolean has(String commentId) {
         return repository.find(commentId).isPresent();
     }
 
     @Override
-    boolean hasVisible(UserId author) {
+    public boolean hasVisible(UserId author) {
         return !repository.activeOf(author).isEmpty();
     }
 
     @Override
-    boolean hasHidden(UserId author) {
+    public boolean hasHidden(UserId author) {
         return !repository.pendingOf(author).isEmpty();
     }
 
     @Override
-    void hiding(UserId leaver) {
+    protected void hiding(UserId leaver) {
         hide.execute(leaver);
     }
 
     @Override
-    void restoring(UserId leaver) {
+    protected void restoring(UserId leaver) {
         restore.execute(leaver);
     }
 
     @Override
-    void destroying(UserId leaver) {
+    protected void destroying(UserId leaver) {
         destroy.execute(leaver, Optional.empty());
     }
 }

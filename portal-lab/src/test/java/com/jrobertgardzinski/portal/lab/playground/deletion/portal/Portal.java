@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion;
+package com.jrobertgardzinski.portal.lab.playground.deletion.portal;
 
 import com.jrobertgardzinski.deletion.CommentsDeleted;
 import com.jrobertgardzinski.deletion.MemeDeleted;
@@ -6,6 +6,12 @@ import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.InMemoryBroker;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Accounts;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Comments;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.ContentService;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Memes;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SavedItems;
 
 import java.util.Set;
 import java.util.function.Consumer;
@@ -14,15 +20,15 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** The BCs put together. Every difference between the architectures is a switch in this class. */
-class Portal {
+public class Portal {
     private final Architecture architecture;
     private final InMemoryBroker<Object> broker = new InMemoryBroker<>(event -> "deletions");
-    final Accounts accounts;
-    final Memes memes;
-    final Comments comments;
-    final SavedItems savedItems;
+    public final Accounts accounts;
+    public final Memes memes;
+    public final Comments comments;
+    public final SavedItems savedItems;
 
-    Portal(Architecture architecture) {
+    public Portal(Architecture architecture) {
         this.architecture = architecture;
         accounts = new Accounts(new Process(), switch (architecture) {
             case MONOLITH, MICROSERVICES -> leaver -> everyContentService(service -> service.delete(leaver));
@@ -62,11 +68,11 @@ class Portal {
         }
     }
 
-    void deliverEvents() {
+    public void deliverEvents() {
         broker.deliverAll();
     }
 
-    void deleteAccount(Email email) {
+    public void deleteAccount(Email email) {
         switch (architecture) {
             case MONOLITH, MICROSERVICES -> accounts.delete(email);
             case MICROSERVICES_WITH_SAGA -> deleteAccountWithSaga(email);
@@ -97,15 +103,15 @@ class Portal {
         };
     }
 
-    void post(UserId author, Set<Content> posted) {
+    public void post(UserId author, Set<Content> posted) {
         posted.forEach(content -> serviceOf(content).post(author));
     }
 
-    Set<Content> visibleContentOf(UserId author) {
+    public Set<Content> visibleContentOf(UserId author) {
         return contentWhere(service -> service.hasVisible(author));
     }
 
-    Set<Content> hiddenContentOf(UserId author) {
+    public Set<Content> hiddenContentOf(UserId author) {
         return contentWhere(service -> service.hasHidden(author));
     }
 

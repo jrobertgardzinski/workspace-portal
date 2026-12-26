@@ -3,6 +3,8 @@ package com.jrobertgardzinski.portal.lab.playground.deletion;
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions.InjectedFailure;
+import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Architecture;
+import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Portal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.Parameter;

@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
 import com.jrobertgardzinski.deletion.MemeDeleted;
 import com.jrobertgardzinski.identity.UserId;
@@ -20,14 +20,14 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /** The memes BC: the real use cases on fake ports. */
-class Memes extends ContentService {
+public class Memes extends ContentService {
     private final FakeMemeRepository repository;
     private final MarkUserContentForErasure hide;
     private final RestoreUserContent restore;
     private final PurgeUserContent destroy;
     private final DeleteMeme deleteMeme;
 
-    Memes(Process process, Consumer<Object> publish) {
+    public Memes(Process process, Consumer<Object> publish) {
         super(process);
         var database = process.database;
         repository = new FakeMemeRepository(database);
@@ -43,46 +43,46 @@ class Memes extends ContentService {
     }
 
     @Override
-    void post(UserId author) {
+    public void post(UserId author) {
         publish(author);
     }
 
-    String publish(UserId author) {
+    public String publish(UserId author) {
         String memeId = UUID.randomUUID().toString();
         repository.posted(memeId, author);
         return memeId;
     }
 
-    void deleteMeme(String memeId) {
+    public void deleteMeme(String memeId) {
         process.inTransaction(() -> deleteMeme.execute(memeId));
     }
 
-    boolean has(String memeId) {
+    public boolean has(String memeId) {
         return repository.find(memeId).isPresent();
     }
 
     @Override
-    boolean hasVisible(UserId author) {
+    public boolean hasVisible(UserId author) {
         return !repository.activeOf(author).isEmpty();
     }
 
     @Override
-    boolean hasHidden(UserId author) {
+    public boolean hasHidden(UserId author) {
         return !repository.pendingOf(author).isEmpty();
     }
 
     @Override
-    void hiding(UserId leaver) {
+    protected void hiding(UserId leaver) {
         hide.execute(leaver);
     }
 
     @Override
-    void restoring(UserId leaver) {
+    protected void restoring(UserId leaver) {
         restore.execute(leaver);
     }
 
     @Override
-    void destroying(UserId leaver) {
+    protected void destroying(UserId leaver) {
         destroy.execute(leaver, Optional.empty());
     }
 }
