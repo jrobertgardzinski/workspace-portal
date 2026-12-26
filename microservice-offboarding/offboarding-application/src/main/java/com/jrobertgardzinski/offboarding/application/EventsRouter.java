@@ -4,12 +4,14 @@ import com.jrobertgardzinski.closure.ClosureInitiator;
 import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.envelope.Masked;
 import com.jrobertgardzinski.envelope.Envelope;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.Retry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SettleContent;
 import com.jrobertgardzinski.offboarding.domain.Observation;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
@@ -22,7 +24,8 @@ import java.util.UUID;
 
 /**
  * The saga's switchboard, pure and broker-free so the Gherkin scenarios and the pact tests drive
- * it directly. In: security's {@code ACCOUNT_DELETION_REQUESTED} fact and the participants'
+ * it directly. In: security's {@code ACCOUNT_DELETION_REQUESTED} fact,
+ * its {@code ACCOUNT_GONE} or {@code ACCOUNT_STAYS} answer, and the participants'
  * {@code USER_CONTENT_PURGED} confirmations (each named by the {@link Source} it came from — the
  * adapter decides what a source is), and the sweeper's tick. Each goes to its one scenario, which
  * the runner runs in one transaction, and what the case says back — the commands to the
@@ -58,15 +61,17 @@ public class EventsRouter {
 
     private final OpenOffboarding open;
     private final RecordPurgeConfirmation record;
+    private final SettleContent settle;
     private final SweepOverdueSagas sweep;
     private final OrchestrationRunner runner;
     private final ObjectMapper mapper;
     /** Where this router STATES what it noticed; the adapter decides these are counters. */
     private final Observations<Observation> observations;
 
-    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record, SweepOverdueSagas sweep,
+    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record,
+                        SettleContent settle, SweepOverdueSagas sweep,
                         OrchestrationRunner runner, ObjectMapper mapper) {
-        this(open, record, sweep, runner, mapper, Observations.<Observation>silent());
+        this(open, record, settle, sweep, runner, mapper, Observations.<Observation>silent());
     }
 
     /**
@@ -83,12 +88,14 @@ public class EventsRouter {
      * stamp a delivered re-command off the same clock the sweep's cutoff came from, and the sweep
      * stamps its own charges now, off one reading of its own clock.
      */
-    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record, SweepOverdueSagas sweep,
+    public EventsRouter(OpenOffboarding open, RecordPurgeConfirmation record,
+                        SettleContent settle, SweepOverdueSagas sweep,
                         OrchestrationRunner runner, ObjectMapper mapper,
                         Observations<Observation> observations) {
         this.observations = observations;
         this.open = open;
         this.record = record;
+        this.settle = settle;
         this.sweep = sweep;
         this.runner = runner;
         this.mapper = mapper;
@@ -118,6 +125,10 @@ public class EventsRouter {
         switch (source) {
             case Source.Security ignored when ClosureMessages.ACCOUNT_DELETION_REQUESTED.equals(type) ->
                     onDeletionRequested(envelope);
+            case Source.Security ignored when ClosureMessages.ACCOUNT_GONE.equals(type) ->
+                    onAccountFate(envelope, AccountFate.GONE);
+            case Source.Security ignored when ClosureMessages.ACCOUNT_STAYS.equals(type) ->
+                    onAccountFate(envelope, AccountFate.STAYS);
             case Source.Participant participant when ClosureMessages.USER_CONTENT_PURGED.equals(type) ->
                     onConfirmation(envelope, participant.name());
             // the other lifecycle events of whoever sent this share the same road; not ours
@@ -215,6 +226,9 @@ public class EventsRouter {
             case RecordPurgeConfirmation.Result.Unplaceable unplaceable ->
                     LOG.warn("dropping a {} confirmation this service cannot place ({}): {}",
                             participant, unplaceable.refusals(), confirmation.summary());
+            case RecordPurgeConfirmation.Result.AlreadyDecided late ->
+                    LOG.info("{} marked user {} after the account's fate was known ({}); commanding what follows again",
+                            participant, late.decided().userId(), late.decided().fate());
             case RecordPurgeConfirmation.Result.Stray stray ->
                     LOG.info("dropping stray {} purge confirmation for user {}: no saga is waiting for it",
                             participant, stray.userId());
@@ -222,8 +236,24 @@ public class EventsRouter {
                     LOG.info("recorded {} purge confirmation for user {}; saga not complete yet",
                             participant, waiting.userId());
             case RecordPurgeConfirmation.Result.Completed completed ->
-                    LOG.info("all participants confirmed the mark for user {}; closing the saga (the erasure is"
-                            + " commanded now) and announcing the portal purged", completed.userId());
+                    LOG.info("all participants confirmed the mark for user {}; telling identity that the"
+                            + " account may go", completed.userId());
+        }
+    }
+
+    private void onAccountFate(Envelope word, AccountFate fate) {
+        SettleContent.Result settled = runner.run(settle, new SettleContent.Input(
+                () -> valueOf(word.requiredUuid(ClosureMessages.Field.CASE_ID)), fate));
+        switch (settled) {
+            case SettleContent.Result.Settled done ->
+                    LOG.info("the account of user {} {}; its hidden content follows (saga {})",
+                            done.decided().userId(), fate, done.decided().sagaId());
+            case SettleContent.Result.NothingToSettle none ->
+                    LOG.info("identity's word {} for saga {} settles nothing: decided before, or unknown",
+                            fate, none.sagaId());
+            case SettleContent.Result.Unplaceable unplaceable ->
+                    LOG.warn("dropping identity's word {} that names no case ({}): {}",
+                            fate, unplaceable.refusal(), word.summary());
         }
     }
 

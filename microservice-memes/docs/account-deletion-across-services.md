@@ -32,6 +32,12 @@ gallery (memes-ui)                    security                     offboarding  
       │                                  │                              │◄── comments-events ────────────────┤
       │                                  │                              │◄── usercollections-events ─────────┤
       │                                  │                              │ (all participants confirmed)       │
+      │                                  │  offboarding-events:         │                                    │
+      │                                  │◄─ PORTAL_CONTENT_PURGED ─────┤                                    │
+      │                                  │ deletes the user for good    │                                    │
+      │                                  │ mails ACCOUNT_DELETED        │                                    │
+      │                                  │  security-events:            │                                    │
+      │                                  │─ ACCOUNT_GONE ──────────────►│                                    │
       │                                  │                              │ content-commands:                  │
       │                                  │                              │ ERASE_USER_CONTENT ───────────────►│
       │                                  │                              │        apply the rule, delete rows │
@@ -41,10 +47,6 @@ gallery (memes-ui)                    security                     offboarding  
       │                                  │                              │  ║ Past here: retry only,          ║
       │                                  │                              │  ║ never compensation.             ║
       │                                  │                              │  ╚═════════════════════════════════╝
-      │                                  │  offboarding-events:         │                                    │
-      │                                  │◄─ PORTAL_CONTENT_PURGED ─────┤                                    │
-      │                                  │ deletes the user for good    │                                    │
-      │                                  │ mails ACCOUNT_DELETED        │                                    │
 ```
 
 And the road NOT taken — the same picture when a participant stays silent:
@@ -84,17 +86,19 @@ And the road NOT taken — the same picture when a participant stays silent:
    MANY — `reserved` in the payload — because a mark that matched nothing used to be reported in
    exactly the same words as one that emptied a whole gallery, and the commonest way to match
    nothing is a member whose address moved (see the README).
-6. **The closure is what deletes.** Once every participant has confirmed, offboarding sends
-   `ERASE_USER_CONTENT` on the same topic, and only then does `PurgeUserContent` apply the rule
+6. **The account goes first.** With every participant in, offboarding announces
+   `PORTAL_CONTENT_PURGED` on `offboarding-events`: everything is hidden, the account may go. Security
+   deletes it for real, mails the goodbye and answers `ACCOUNT_GONE` on `security-events`. Until
+   2026-12-26 the closure below went out before this step, so an account that could not be deleted
+   had already lost its content.
+7. **The closure is what deletes.** On that answer offboarding sends
+   `ERASE_USER_CONTENT` on `content-commands`, and only then does `PurgeUserContent` apply the rule
    per axis (`DELETE` / `ANONYMIZE_AUTHOR` / `KEEP_POPULAR_ANONYMIZED:n`, the table in the
    README). The rule is read HERE and not at the mark, because it scores votes and the leaver's
    own votes are only retracted by the erasure itself. **The pivot is inside this step**: the
    image leaving object storage is the one act no message can undo, which is why the saga only
    reaches it when nothing can fail any more, and why the obligation to finish it is durable
    (`pending_blob_deletes`, V9) rather than a promise in one JVM's memory.
-7. **Only then is the account gone.** offboarding announces `PORTAL_CONTENT_PURGED` on
-   `offboarding-events`; security's `OffboardingOutcomeListener` finishes the deletion for real
-   and mails the goodbye. The account exists until that message arrives.
 
 ## When it goes wrong
 
@@ -105,9 +109,12 @@ And the road NOT taken — the same picture when a participant stays silent:
   their account back **with their memes and comments in it**: that is what the mark bought, and
   before it existed the same path handed back an empty account with an apology for a deletion
   that had, in fact, happened.
+- **The account cannot be deleted.** Security rolls its deletion back, unlocks the account, mails the
+  apology and answers `ACCOUNT_STAYS`; offboarding sends `RESTORE_USER_CONTENT`. The same answer goes
+  out when security's own safety net had given up before the portal was ready.
 - **A closure is lost.** The marks stay on, the content stays hidden and nothing deletes it on a
-  timer — deliberately. The closure and the verdict are published and marked announced together,
-  so the next sweep re-publishes both; if it never does, `StuckErasureWatch` gauges the backlog
+  timer — deliberately. The closure is a row in offboarding's outbox, so the relay sends it again; if
+  it never does, `StuckErasureWatch` gauges the backlog
   (`memes_erasure_backlog`) and says in the log that the content is hidden but not erased.
 - **All three participants behave this way**, user-collections included. Its own difference is
   that the refs it saves are opaque, so its closure applies no rule — it deletes exactly the rows

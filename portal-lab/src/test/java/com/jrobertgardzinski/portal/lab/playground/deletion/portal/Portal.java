@@ -12,13 +12,15 @@ import com.jrobertgardzinski.portal.lab.playground.deletion.bc.ContentService;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Memes;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Offboarding;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentPurged;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.DestroyContent;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.HideContent;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.RestoreContent;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SavedItems;
 
 import java.util.Set;
@@ -84,7 +86,7 @@ public class Portal {
         }
     }
 
-    /** Who hears what in the account deletion saga. What comes next is production's decision, in Offboarding. */
+    /** Who hears what in the account deletion saga. What comes next is production's decision, in Offboarding and Accounts. */
     private void reactInSaga(SagaMessage message) {
         switch (message) {
             case AccountDeletionRequested request -> offboarding.on(request);
@@ -93,9 +95,11 @@ public class Portal {
                 broker.enqueue(new ContentHidden(sagaId, leaver, content.name()));
             });
             case ContentHidden confirmation -> offboarding.on(confirmation);
+            case EverythingHidden hidden -> accounts.on(hidden);
+            case AccountGone answer -> offboarding.on(answer);
+            case AccountStays answer -> offboarding.on(answer);
             case DestroyContent(var leaver) -> everyContentService(service -> service.destroyHidden(leaver));
             case RestoreContent(var leaver) -> everyContentService(service -> service.restore(leaver));
-            case ContentPurged purged -> accounts.on(purged);
         }
     }
 

@@ -5,8 +5,10 @@ import com.jrobertgardzinski.offboarding.application.EventsRouter;
 import com.jrobertgardzinski.observation.Observations;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SettleContent;
 import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.orchestration.jdbc.JdbcTransactions;
@@ -280,6 +282,7 @@ public final class Main {
                 new OpenOffboarding(new BeginOffboarding(store, participants), outbox.announcer(), clock),
                 new RecordPurgeConfirmation(new RecordConfirmation(store, participants),
                         outbox.announcer(), clock),
+                new SettleContent(new DecideByAccountFate(store), outbox.announcer(), clock),
                 new SweepOverdueSagas(sweep, outbox.announcer(), clock),
                 new OrchestrationRunner(outbox.transactions()), mapper, observations);
     }

@@ -1,6 +1,7 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
@@ -310,6 +311,7 @@ class JdbcSagaStoreTest {
         store.complete(finished, T0);
         assertTrue(store.confirm(idOf("alice@example.com"), finished, "memes", THREE, T0).isEmpty(),
                 "an echo of a finished saga is a stray, recorded nowhere");
+        store.decide(finished, AccountFate.STAYS, T0);
         UUID second = store.start(UUID.randomUUID(), "alice@example.com", idOf("alice@example.com"), T0.plusSeconds(10));
         assertTrue(store.confirm(idOf("alice@example.com"), finished, "memes", Set.of("memes"),
                         T0.plusSeconds(11)).isEmpty(),
@@ -562,6 +564,8 @@ class JdbcSagaStoreTest {
         UUID running = store.start(UUID.randomUUID(), "running@example.com", idOf("running@example.com"), T0);
         UUID recent = store.start(UUID.randomUUID(), "recent@example.com", idOf("recent@example.com"), T0.plusSeconds(2));
         store.complete(recent, T0.plusSeconds(90));
+        store.decide(old, AccountFate.GONE, T0.plusSeconds(1));
+        store.decide(recent, AccountFate.GONE, T0.plusSeconds(90));
 
         // finished is enough: the announced mark this used to wait for is gone with the hand-made
         // outbox, and its outcome left in the outbox row the finishing transaction wrote

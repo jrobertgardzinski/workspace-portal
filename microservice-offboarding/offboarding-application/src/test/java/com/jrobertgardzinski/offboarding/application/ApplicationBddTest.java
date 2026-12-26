@@ -15,6 +15,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 // classpath root) — begin, record, sweep: the three doors into the process manager
 @SelectClasspathResource("begin-offboarding.feature")
 @SelectClasspathResource("record-confirmation.feature")
+@SelectClasspathResource("settle-content.feature")
 @SelectClasspathResource("sweep-overdue.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.jrobertgardzinski.offboarding.application.appsteps")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,

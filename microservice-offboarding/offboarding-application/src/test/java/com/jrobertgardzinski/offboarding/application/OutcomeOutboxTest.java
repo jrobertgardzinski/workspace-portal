@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SettleContent;
 import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
@@ -76,20 +78,20 @@ class OutcomeOutboxTest {
         return new EventsRouter(
                 new OpenOffboarding(new BeginOffboarding(store, participants), announcer, clock),
                 new RecordPurgeConfirmation(new RecordConfirmation(store, participants), announcer, clock),
+                new SettleContent(new DecideByAccountFate(store), announcer, clock),
                 new SweepOverdueSagas(new SweepOverdue(store, Duration.ofMinutes(2)), announcer, clock),
                 new OrchestrationRunner(database), new ObjectMapper());
     }
 
     @Test
-    void the_closure_and_the_verdict_commit_with_the_completion() {
+    void the_verdict_commits_with_the_completion() {
         EventsRouter router = routerWith(Set.of("memes"));
         router.handle(Source.SECURITY, fact());
         router.handle(Source.participant("memes"), confirmation());
 
-        // three words, in this order: the mark that opened the case, then the CLOSURE that lets
-        // the participants erase for real, then the single verdict security waits for. The mark
-        // was reversible up to the instant the last two were written
-        assertEquals(List.of(SagaMessages.MARK_COMMAND, SagaMessages.ERASE_COMMAND, "PORTAL_CONTENT_PURGED"),
+        // the mark that opened the case, then the verdict that lets identity delete the account.
+        // Nothing is erased yet: that waits for identity's answer
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, "PORTAL_CONTENT_PURGED"),
                 types(), "the completing confirmation closes the saga and announces it");
         assertEquals("COMPLETED", store.all().getFirst().state);
     }
@@ -109,10 +111,26 @@ class OutcomeOutboxTest {
         assertEquals("STARTED", store.all().getFirst().state, "and the completion went with it");
 
         // the broker redelivers the confirmation it was never acknowledged for, and the case
-        // completes — saying its two words exactly once
+        // completes — saying its word exactly once
         router.handle(Source.participant("memes"), confirmation());
-        assertEquals(List.of(SagaMessages.MARK_COMMAND, SagaMessages.ERASE_COMMAND, "PORTAL_CONTENT_PURGED"),
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, "PORTAL_CONTENT_PURGED"),
                 types());
+    }
+
+    @Test
+    void the_erasure_commits_with_the_word_that_the_account_is_gone() {
+        EventsRouter router = routerWith(Set.of("memes"));
+        router.handle(Source.SECURITY, fact());
+        router.handle(Source.participant("memes"), confirmation());
+        String accountGone = "{\"type\":\"ACCOUNT_GONE\",\"caseId\":\"" + store.all().getFirst().id + "\",\"version\":1}";
+
+        database.failBeforeCommit();
+        assertThrows(FakeTransactions.InjectedFailure.class, () -> router.handle(Source.SECURITY, accountGone));
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, "PORTAL_CONTENT_PURGED"), types());
+
+        router.handle(Source.SECURITY, accountGone);
+        router.handle(Source.SECURITY, accountGone);   // a redelivery settles nothing twice
+        assertEquals(List.of(SagaMessages.MARK_COMMAND, "PORTAL_CONTENT_PURGED", SagaMessages.ERASE_COMMAND), types());
     }
 
     @Test

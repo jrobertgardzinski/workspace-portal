@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.offboarding.orchestration;
 
+import com.jrobertgardzinski.offboarding.domain.Decided;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
@@ -15,9 +16,12 @@ import java.util.function.Supplier;
 
 /**
  * A participant says it has marked a person's content: write it down, and when it was the last
- * one the case waited for, the case is complete — and in the same transaction the participants
- * are commanded to erase, and identity is told the portal is clean. The closure goes first: it is
- * the irreversible act, and the verdict is what lets identity delete the account.
+ * one the case waited for, identity is told, in the same transaction, that everything is hidden
+ * and the account may go. Nothing is destroyed here: that waits for identity's answer
+ * ({@link SettleContent}).
+ *
+ * <p>A participant that marks after the answer is known (a mark redelivered late, or commanded again
+ * by a replayed fact) has hidden the content once more, so it hears what follows from the answer again.
  */
 public final class RecordPurgeConfirmation
         extends AllOrNothing<RecordPurgeConfirmation.Input, RecordPurgeConfirmation.Result> {
@@ -41,12 +45,16 @@ public final class RecordPurgeConfirmation
 
     public sealed interface Result {
 
-        /** Every participant has marked: the case is complete, the erasure commanded and the verdict said. */
+        /** Every participant has marked: the case is complete and identity told that the account may go. */
         record Completed(UUID userId, Recorded recorded) implements Result {
         }
 
         /** Written down; other participants are still to answer. */
         record StillWaiting(UUID userId) implements Result {
+        }
+
+        /** The account's fate was known before this mark: the participants heard again what follows from it. */
+        record AlreadyDecided(Decided decided) implements Result {
         }
 
         /** No case is waiting for this confirmation. */
@@ -66,6 +74,11 @@ public final class RecordPurgeConfirmation
         if (!refusals.isEmpty()) {
             return new Result.Unplaceable(List.copyOf(refusals));
         }
+        Optional<Decided> decided = confirm.alreadyDecided(sagaId.orElse(null));
+        if (decided.isPresent()) {
+            announcer.commandWhatFollows(decided.get());
+            return new Result.AlreadyDecided(decided.get());
+        }
         Optional<Recorded> landed = confirm.execute(userId, sagaId.orElse(null),
                 input.participantCandidate().get(), Instant.now(clock));
         if (landed.isEmpty()) {
@@ -76,8 +89,6 @@ public final class RecordPurgeConfirmation
             return new Result.StillWaiting(userId);
         }
         // the verdict still names the account to identity, by the address it knows it under
-        announcer.commandErase(recorded.sagaId(), recorded.userId(), recorded.policy(),
-                recorded.initiatedBy());
         announcer.announcePurged(recorded.sagaId(), recorded.userId(), recorded.email(),
                 recorded.securitySagaId());
         return new Result.Completed(userId, recorded);

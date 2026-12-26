@@ -52,6 +52,7 @@ Feature: Beginning the offboarding — a deletion FACT opens a CASE
       And memes confirmed its PURGE for alice@example.com
       And comments confirmed its PURGE for alice@example.com
       And collections confirmed its PURGE for alice@example.com
+      And security said the account of alice@example.com is gone
       And the announcement reached security
       When the RETENTION period passes
       And security replays the deletion FACT for alice@example.com

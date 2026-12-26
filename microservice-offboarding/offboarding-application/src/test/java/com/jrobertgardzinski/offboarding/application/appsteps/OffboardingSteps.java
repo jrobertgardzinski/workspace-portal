@@ -9,6 +9,7 @@ import com.jrobertgardzinski.offboarding.application.Source;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
@@ -64,6 +65,7 @@ public class OffboardingSteps {
         router = Routers.recording(
                 new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
+                new DecideByAccountFate(store),
                 new SweepOverdue(store, TIMEOUT),
                 mapper, tickingClock());
     }
@@ -287,19 +289,54 @@ public class OffboardingSteps {
                 "putting content back needs no policy: " + command);
     }
 
-    @Then("the {word} is commanded before the OUTCOME is announced")
-    public void commandPrecedesTheOutcome(String which) {
-        // ORDER, not merely presence. The closure is the irreversible act and the verdict is what
-        // lets security delete the account; the compensation is what makes the apology true. Either
-        // one announced first would mean the world learns the case is settled before it is.
-        String type = "ERASURE".equals(which) ? SagaMessages.ERASE_COMMAND : SagaMessages.RESTORE_COMMAND;
+    @Then("the RESTORE is commanded before the OUTCOME is announced")
+    public void restorePrecedesTheOutcome() {
+        // ORDER, not merely presence: the compensation is what makes the apology true
+        String type = SagaMessages.RESTORE_COMMAND;
         int command = indexOfFirst(o -> o.destination().equals(Destination.PARTICIPANTS)
                 && payloadOf(o).path("type").asText().equals(type));
         int outcome = indexOfFirst(o -> o.destination().equals(Destination.SECURITY));
         assertTrue(command >= 0, "no " + type + " command went out at all: " + announced);
         assertTrue(outcome >= 0, "no outcome was announced at all: " + announced);
         assertTrue(command < outcome,
-                "the " + which + " must be on the wire before the outcome that ends the case");
+                "the restoration must be on the wire before the outcome that ends the case");
+    }
+
+    @Given("security said the account of {word} is gone")
+    @When("security says the account of {word} is gone")
+    public void theAccountIsGone(String email) {
+        accountAnswer("ACCOUNT_GONE", email);
+    }
+
+    @When("security says the account of {word} stays")
+    public void theAccountStays(String email) {
+        accountAnswer("ACCOUNT_STAYS", email);
+    }
+
+    /** Security echoes the portal's own handle, read off the outcome it answers. */
+    private void accountAnswer(String type, String email) {
+        String caseId = onlyOn(Destination.SECURITY).path("caseId").asText();
+        assertEquals(email, onlyOn(Destination.SECURITY).path("email").asText());
+        announced.addAll(router.handle(Source.SECURITY,
+                "{\"type\":\"" + type + "\",\"caseId\":\"" + caseId + "\",\"version\":1}"));
+    }
+
+    @Then("no ERASURE is commanded yet")
+    public void noErasure() {
+        assertEquals(0, commandsOfType(SagaMessages.ERASE_COMMAND).size(), "erased too soon: " + announced);
+    }
+
+    @Then("the portal commands the content of {word} RESTORED {int} times")
+    public void restored(String email, int times) {
+        List<JsonNode> restored = commandsOfType(SagaMessages.RESTORE_COMMAND);
+        assertEquals(times, restored.size(), "got " + announced);
+        restored.forEach(command -> assertEquals(idOf(email), command.path("userId").asText()));
+    }
+
+    private List<JsonNode> commandsOfType(String type) {
+        return allOn(Destination.PARTICIPANTS).stream()
+                .filter(command -> type.equals(command.path("type").asText()))
+                .toList();
     }
 
     @Then("the portal announces the content of {word} purged")

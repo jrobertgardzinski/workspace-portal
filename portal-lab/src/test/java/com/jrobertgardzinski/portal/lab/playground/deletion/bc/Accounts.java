@@ -2,10 +2,14 @@ package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.test.InMemoryInbox;
 import com.jrobertgardzinski.password.domain.HashedPassword;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentPurged;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
 import com.jrobertgardzinski.security.config.account.AccountDeletionConfig;
 import com.jrobertgardzinski.security.domain.entity.User;
 import com.jrobertgardzinski.security.domain.repository.FakeEnrolledFactorRepository;
@@ -13,6 +17,7 @@ import com.jrobertgardzinski.security.domain.repository.FakeMailedLinkRepository
 import com.jrobertgardzinski.security.domain.repository.FakeSessionRepository;
 import com.jrobertgardzinski.security.domain.repository.FakeUserRepository;
 import com.jrobertgardzinski.security.domain.vo.AccountClosure;
+import com.jrobertgardzinski.security.orchestration.account.CompensatePurge;
 import com.jrobertgardzinski.security.orchestration.account.CompletePurge;
 import com.jrobertgardzinski.security.usecase.account.BeginAccountDeletion;
 import com.jrobertgardzinski.security.usecase.account.CloseAccount;
@@ -28,7 +33,7 @@ import java.util.function.Consumer;
 
 /**
  * The accounts BC: the real use cases on fake ports. The account goes at once, together with the
- * content, or it is requested first and goes when the saga says that the content is gone.
+ * content, or it is requested first and goes when the saga says that the content is hidden.
  */
 public class Accounts {
     public final Process process;
@@ -36,7 +41,9 @@ public class Accounts {
     private final CloseAccount closeWithContent;
     private final CloseAccount closeWithSaga;
     private final DeleteAccount deleteAccount;
-    private final CompletePurge completePurge;
+    private final OrchestrationRunner runner;
+    private final CompletePurge deleteForGood;
+    private final CompensatePurge keep;
     private boolean deletionBreaks;
 
     public Accounts(Process process, Consumer<UserId> deleteContentOf, Consumer<Object> publish) {
@@ -53,7 +60,9 @@ public class Accounts {
         var beginDeletion = new BeginAccountDeletion(sagas, announcer, deleteAccount, users,
                 new AccountDeletionConfig(Duration.ofMinutes(12), true), Clock.systemUTC());
         this.closeWithSaga = new CloseAccount(users, sessions, beginDeletion::execute);
-        this.completePurge = new CompletePurge(sagas, deleteAccount, announcer, Clock.systemUTC());
+        this.deleteForGood = new CompletePurge(sagas, users, deleteAccount, announcer, Clock.systemUTC());
+        this.keep = new CompensatePurge(sagas, users, announcer, Clock.systemUTC());
+        this.runner = new OrchestrationRunner(process.database, OrchestrationListener.NONE, new InMemoryInbox(process.database));
     }
 
     /** From now on every transaction that deletes an account breaks just before its commit. */
@@ -73,10 +82,14 @@ public class Accounts {
         process.inTransaction(() -> closeWithSaga.execute(AccountClosure.requestedByOwner(email)));
     }
 
-    public void on(ContentPurged purged) {
+    /** The account goes for good or, when its deletion fails, it is kept. Either way production's scenario answers. */
+    public void on(EverythingHidden hidden) {
         breakIfAsked();
-        new OrchestrationRunner(process.database).run(completePurge,
-                new CompletePurge.Input(Optional.of(purged.accountsSagaId()), () -> Email.of(purged.email())));
+        var deletion = Optional.of(hidden.accountsSagaId());
+        var portalCase = Optional.of(hidden.sagaId());
+        runner.runOnceOrElse(hidden.sagaId().toString(),
+                deleteForGood, new CompletePurge.Input(deletion, portalCase, () -> Email.of(hidden.email())),
+                keep, new CompensatePurge.Input(deletion, portalCase, () -> Email.of(hidden.email())));
     }
 
     private void breakIfAsked() {
@@ -102,6 +115,16 @@ public class Accounts {
         @Override
         public void announce(AccountClosure closure, UUID sagaId, Optional<UserId> leaver) {
             publish.accept(new AccountDeletionRequested(sagaId, leaver.orElseThrow(), closure.target().value()));
+        }
+
+        @Override
+        public void accountGone(UUID sagaId, Email account) {
+            publish.accept(new AccountGone(sagaId));
+        }
+
+        @Override
+        public void accountStays(UUID sagaId, Email account) {
+            publish.accept(new AccountStays(sagaId));
         }
 
         @Override

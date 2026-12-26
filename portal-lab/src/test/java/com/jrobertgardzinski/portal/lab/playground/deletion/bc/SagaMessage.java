@@ -13,9 +13,14 @@ public sealed interface SagaMessage {
 
     record ContentHidden(UUID sagaId, UserId leaver, String participant) implements SagaMessage {}
 
+    /** Everything of the leaver's is hidden, so the account may go. */
+    record EverythingHidden(UUID sagaId, UUID accountsSagaId, String email) implements SagaMessage {}
+
+    record AccountGone(UUID sagaId) implements SagaMessage {}
+
+    record AccountStays(UUID sagaId) implements SagaMessage {}
+
     record DestroyContent(UserId leaver) implements SagaMessage {}
 
     record RestoreContent(UserId leaver) implements SagaMessage {}
-
-    record ContentPurged(UUID accountsSagaId, String email) implements SagaMessage {}
 }

@@ -85,6 +85,23 @@ public interface SagaStore {
     boolean complete(UUID sagaId, Instant at);
 
     /**
+     * Writes down what became of the account, once per case: the first word on it stays. Answers
+     * with the case only for the call that decided it, and only for a COMPLETED case — one whose
+     * content is hidden and which waits for exactly this word.
+     *
+     * <p>Until then the case still holds its address, so a second request of the same person joins
+     * it instead of opening a case whose hidden content the first one's outcome would give back.
+     */
+    Optional<Decided> decide(UUID sagaId, AccountFate fate, Instant at);
+
+    /**
+     * The case with the fate already known, or empty while nobody knows it. A sweep that gives up
+     * decides STAYS. Empty too when the same leaver has another case open: their hidden content is
+     * that case's now, and what followed from this one must not be commanded again over it.
+     */
+    Optional<Decided> decided(UUID sagaId);
+
+    /**
      * STARTED and UNTOUCHED since before the cutoff: re-command while retries remain, COMPENSATED
      * only once they are exhausted. "Untouched" is the whole point of the arithmetic: the clock
      * runs from the LAST delivered re-command ({@link #retryDelivered} moves it), not from the
@@ -157,7 +174,8 @@ public interface SagaStore {
 
     /**
      * PII retention: drop finished sagas (and their confirmations) untouched since before
-     * {@code olderThan}; returns how many sagas went. Finished is enough: the outcome left in the
+     * {@code olderThan}; returns how many sagas went. Finished means the account's fate is known: a
+     * case still waiting for it holds somebody's hidden content. That is enough: the outcome left in the
      * outbox row the finishing transaction wrote, which carries its own copy of everything it
      * says, so the saga row owes the world nothing by then. (Until 2026-11-28 this also demanded
      * the announced mark, which a saga only earned once the transport had proven the publish.)

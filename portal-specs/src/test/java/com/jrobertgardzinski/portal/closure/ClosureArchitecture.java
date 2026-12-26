@@ -48,8 +48,10 @@ import com.jrobertgardzinski.offboarding.application.Source;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SettleContent;
 import com.jrobertgardzinski.offboarding.orchestration.SweepOverdueSagas;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
@@ -107,7 +109,8 @@ import static org.mockito.Mockito.mock;
  * cascade announcement — reaches every group that reads it, which has to ignore what is not its.
  *
  * <p>Identity is not simulated beyond its boundary: the test plays it, announcing the closure on
- * its topic ({@link #identityClosesTheAccountOf}) and reading the verdicts addressed to it.
+ * its topic ({@link #identityClosesTheAccountOf}), reading the verdicts addressed to it and
+ * answering that the account is gone.
  */
 final class ClosureArchitecture {
 
@@ -204,6 +207,7 @@ final class ClosureArchitecture {
         router = new EventsRouter(
                 new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, CLOCK),
                 new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, CLOCK),
+                new SettleContent(new DecideByAccountFate(sagas), announcer, CLOCK),
                 new SweepOverdueSagas(new SweepOverdue(sagas, PURGE_TIMEOUT), announcer, CLOCK),
                 architecture.runner(OFFBOARDING), MAPPER);
         // which arrival is whose is the adapter's to say, by topic, as SagaTopics#senderOf does
@@ -259,8 +263,8 @@ final class ClosureArchitecture {
         consume(COLLECTIONS, MEMES_EVENTS, post -> memeDeleted(post).ifPresent(pointers::handle));
         consume(COLLECTIONS, COMMENTS_EVENTS, post -> commentsDeleted(post).ifPresent(pointers::handle));
 
-        // ---- identity, played by the test: it only listens for the verdict
-        consume(SECURITY, OFFBOARDING_EVENTS, post -> toIdentity.add(read(post.json())));
+        // ---- identity, played by the test: it listens for the verdict and answers that the account is gone
+        consume(SECURITY, OFFBOARDING_EVENTS, this::identityHears);
     }
 
     /**
@@ -278,6 +282,21 @@ final class ClosureArchitecture {
         fact.put("version", 1);
         fact.put(ClosureMessages.Field.USER_ID, leaver.toString());
         topics.enqueue(new Post(SECURITY_EVENTS, email, written(fact)));
+    }
+
+    /** Everything is hidden, so identity deletes the account and says so, as {@code OutboxClosureAnnouncer} does. */
+    private void identityHears(Post post) {
+        JsonNode verdict = read(post.json());
+        toIdentity.add(verdict);
+        if (ClosureMessages.PORTAL_CONTENT_PURGED.equals(verdict.path(ClosureMessages.Field.TYPE).asText())) {
+            String caseId = verdict.path(ClosureMessages.Field.CASE_ID).asText();
+            Map<String, Object> answer = new LinkedHashMap<>();
+            answer.put("id", UUID.nameUUIDFromBytes(("gone:" + caseId).getBytes(StandardCharsets.UTF_8)).toString());
+            answer.put(ClosureMessages.Field.TYPE, ClosureMessages.ACCOUNT_GONE);
+            answer.put(ClosureMessages.Field.CASE_ID, caseId);
+            answer.put("version", 1);
+            topics.enqueue(new Post(SECURITY_EVENTS, verdict.path("email").asText(), written(answer)));
+        }
     }
 
     /** The broker, for the test to let its adversary loose on and to read what it did. */

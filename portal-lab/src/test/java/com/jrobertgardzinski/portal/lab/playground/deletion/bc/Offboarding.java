@@ -1,17 +1,22 @@
 package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.orchestration.OpenOffboarding;
 import com.jrobertgardzinski.offboarding.orchestration.RecordPurgeConfirmation;
+import com.jrobertgardzinski.offboarding.orchestration.SettleContent;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentPurged;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.DestroyContent;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.HideContent;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.RestoreContent;
 
@@ -26,6 +31,7 @@ public class Offboarding {
     private final OrchestrationRunner runner;
     private final OpenOffboarding open;
     private final RecordPurgeConfirmation recordConfirmation;
+    private final SettleContent settleContent;
 
     public Offboarding(Process process, Set<String> participants, Consumer<Object> publish) {
         runner = new OrchestrationRunner(process.database);
@@ -34,6 +40,7 @@ public class Offboarding {
         open = new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, Clock.systemUTC());
         recordConfirmation = new RecordPurgeConfirmation(
                 new RecordConfirmation(sagas, participants), announcer, Clock.systemUTC());
+        settleContent = new SettleContent(new DecideByAccountFate(sagas), announcer, Clock.systemUTC());
     }
 
     public void on(AccountDeletionRequested request) {
@@ -44,6 +51,14 @@ public class Offboarding {
     public void on(ContentHidden confirmation) {
         runner.run(recordConfirmation, new RecordPurgeConfirmation.Input(() -> confirmation.leaver().value(),
                 () -> Optional.of(confirmation.sagaId()), confirmation::participant));
+    }
+
+    public void on(AccountGone answer) {
+        runner.run(settleContent, new SettleContent.Input(answer::sagaId, AccountFate.GONE));
+    }
+
+    public void on(AccountStays answer) {
+        runner.run(settleContent, new SettleContent.Input(answer::sagaId, AccountFate.STAYS));
     }
 
     /** Production's port for everything the saga says, answered with messages. */
@@ -66,7 +81,7 @@ public class Offboarding {
 
         @Override
         public void announcePurged(UUID sagaId, UUID leaver, String email, UUID accountsSagaId) {
-            publish.accept(new ContentPurged(accountsSagaId, email));
+            publish.accept(new EverythingHidden(sagaId, accountsSagaId, email));
         }
 
         @Override

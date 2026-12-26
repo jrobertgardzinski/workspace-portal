@@ -11,12 +11,17 @@ security ──ACCOUNT_DELETION_REQUESTED (security-events)──▶ offboarding
 offboarding ──PURGE_USER_CONTENT (content-commands)──▶ memes / comments / user-collections
 memes / comments / user-collections ──USER_CONTENT_PURGED (their topics)──▶ offboarding
 offboarding ──PORTAL_CONTENT_PURGED | PORTAL_PURGE_FAILED (offboarding-events)──▶ security
+security ──ACCOUNT_GONE | ACCOUNT_STAYS (security-events)──▶ offboarding
+offboarding ──ERASE_USER_CONTENT | RESTORE_USER_CONTENT (content-commands)──▶ memes / comments / user-collections
 ```
 
 Security announces the FACT that an account requested deletion. This service opens a saga,
-commands every configured content participant to purge the leaver's content (ferrying the
+commands every configured content participant to hide the leaver's content (ferrying the
 leaver's policy choices untouched), collects the confirmations, and announces the **single
-outcome** security waits for. No confirmation in time → the saga compensates and the failure is
+outcome** security waits for. **The content is destroyed only after the account**: security deletes
+the account and answers that it is gone, or could not and answers that it stays, and the hidden
+content is erased or restored accordingly. The answer is stored on the case (`account_fate`); a
+participant that confirms a hide after it is known hears what follows from it again. No confirmation in time → the saga compensates and the failure is
 announced (security unlocks the account and apologises).
 
 **Participants are configuration, not code** — the whole point of the extraction:
@@ -50,10 +55,10 @@ could not be read without reading Kafka. A package cannot prevent that; a missin
 - **offboarding-usecase** — the use cases, one per door into the process manager:
   `BeginOffboarding`, `RecordConfirmation`, `SweepOverdue`, working over that port; and
   `SagaAnnouncer`, the port everything the saga SAYS goes through, in its own words — mark, erase,
-  restore; purged, purge failed. No topic and no JSON in it.
+  restore; purged, purge failed. `DecideByAccountFate` takes security's answer. No topic and no JSON in it.
 - **offboarding-orchestration** — one scenario per door, each an `AllOrNothing` the kernel's
   `OrchestrationRunner` runs in one transaction: `OpenOffboarding`, `RecordPurgeConfirmation`,
-  `SweepOverdueSagas`. Each reads its message through suppliers, says what the case says through
+  `SettleContent`, `SweepOverdueSagas`. Each reads its message through suppliers, says what the case says through
   `SagaAnnouncer` INSIDE that transaction (a retry is charged with the re-command it pays for), and
   answers with a named result (`PurgeCommanded`, `Stray`, `Unplaceable`…). `ScenarioRulesTest`
   holds the layer's rules.

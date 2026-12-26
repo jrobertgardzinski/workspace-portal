@@ -3,6 +3,7 @@ package com.jrobertgardzinski.offboarding.application;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 
@@ -31,6 +32,7 @@ public final class RouterFixture {
         Set<String> participants = Set.copyOf(PARTICIPANT_BY_TOPIC.values());
         router = Routers.recording(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
+                new DecideByAccountFate(store),
                 new SweepOverdue(store, Duration.ofMinutes(2), maxRetries,
                         SweepOverdue.DEFAULT_RETENTION),
                 new ObjectMapper(),

@@ -2,6 +2,8 @@ package com.jrobertgardzinski.offboarding.infrastructure;
 
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.offboarding.domain.Observation;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
+import com.jrobertgardzinski.offboarding.domain.Decided;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.domain.SweepResult;
@@ -188,7 +190,12 @@ class KafkaLoopIntegrationTest {
         JsonNode outcome = readMatching(SagaTopics.OFFBOARDING_EVENTS, Set.of(email), 1,
                 GENEROUS, Duration.ZERO).getFirst();
         assertEquals("PORTAL_CONTENT_PURGED", outcome.path("type").asText());
-        // three rows — the mark, the closure, the verdict — each written with the change that
+        assertEquals(sagaId.toString(), outcome.path("caseId").asText(), "what identity's answer has to echo");
+
+        produce(facts, email, "{\"id\":\"" + UUID.randomUUID() + "\",\"type\":\"ACCOUNT_GONE\","
+                + "\"caseId\":\"" + sagaId + "\",\"version\":1}");
+
+        // three rows — the mark, the verdict, the closure — each written with the change that
         // decided it, each acknowledged by the broker and written down as delivered
         awaitTrue("saga COMPLETED and everything it said delivered", GENEROUS,
                 () -> "COMPLETED".equals(sagaState(email)) && delivered(email) == 3
@@ -863,6 +870,16 @@ class KafkaLoopIntegrationTest {
         @Override
         public boolean complete(UUID sagaId, Instant at) {
             return inner.complete(sagaId, at);
+        }
+
+        @Override
+        public java.util.Optional<Decided> decide(UUID sagaId, AccountFate fate, Instant at) {
+            return inner.decide(sagaId, fate, at);
+        }
+
+        @Override
+        public java.util.Optional<Decided> decided(UUID sagaId) {
+            return inner.decided(sagaId);
         }
 
         @Override

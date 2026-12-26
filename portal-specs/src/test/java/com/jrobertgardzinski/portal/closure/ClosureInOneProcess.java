@@ -29,6 +29,7 @@ import com.jrobertgardzinski.offboarding.application.SagaMessage;
 import com.jrobertgardzinski.offboarding.application.SagaMessages;
 import com.jrobertgardzinski.offboarding.application.Source;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
@@ -201,6 +202,7 @@ public final class ClosureInOneProcess {
         router = Routers.over(
                 new BeginOffboarding(sagas, participants),
                 new RecordConfirmation(sagas, participants),
+                new DecideByAccountFate(sagas),
                 new SweepOverdue(sagas, PURGE_TIMEOUT),
                 new RenderingAnnouncer(new SagaMessages(mapper), this::said, this::markStillWaiting),
                 mapper, world.clock());
@@ -323,16 +325,22 @@ public final class ClosureInOneProcess {
             String label = "verdict " + verdict.path(ClosureMessages.Field.TYPE).asText();
             world.unitsOfWork().onCommit(label, () -> wire.enqueue(
                     new Wire.Lane(OFFBOARDING_EVENTS, message.key(), SECURITY), label,
-                    () -> toSecurity.add(verdict)));
+                    () -> identityHears(verdict)));
             return;
         }
         JsonNode command = read(message.payload());
         String type = command.path(ClosureMessages.Field.TYPE).asText();
         for (String participant : List.of(MEMES, COMMENTS, COLLECTIONS)) {
             String label = type + " → " + participant;
-            world.unitsOfWork().onCommit(label, message.key(), () -> wire.enqueue(
-                    new Wire.Lane(CONTENT_COMMANDS, message.key(), participant), label,
-                    () -> commandReaches(participant, command)));
+            Wire.Lane lane = new Wire.Lane(CONTENT_COMMANDS, message.key(), participant);
+            Runnable reaches = () -> commandReaches(participant, command);
+            world.unitsOfWork().onCommit(label, message.key(), () -> {
+                if (ClosureMessages.PURGE_USER_CONTENT.equals(type)) {
+                    wire.enqueue(lane, label, reaches);
+                } else {
+                    wire.enqueueUnlessRepeated(lane, label, reaches);
+                }
+            });
         }
     }
 
@@ -403,6 +411,23 @@ public final class ClosureInOneProcess {
                 // and verdicts it produces are one transaction, as SagaOutbox makes them
                 () -> world.unitsOfWork().run(
                         () -> router.handle(Source.participant(participant), confirmation)));
+    }
+
+    /** Everything is hidden, so identity deletes the account and says so; the answer opens the erasure. */
+    private void identityHears(JsonNode verdict) {
+        toSecurity.add(verdict);
+        if (!ClosureMessages.PORTAL_CONTENT_PURGED.equals(verdict.path(ClosureMessages.Field.TYPE).asText())) {
+            return;
+        }
+        String caseId = verdict.path(ClosureMessages.Field.CASE_ID).asText();
+        String answer = written(Map.of(
+                "id", UUID.nameUUIDFromBytes(("gone:" + caseId).getBytes()).toString(),
+                ClosureMessages.Field.TYPE, ClosureMessages.ACCOUNT_GONE,
+                ClosureMessages.Field.CASE_ID, caseId,
+                "version", 1));
+        wire.enqueue(new Wire.Lane(SECURITY_EVENTS, verdict.path("email").asText(), ORCHESTRATOR),
+                "identity says the account is gone",
+                () -> world.unitsOfWork().run(() -> router.handle(Source.SECURITY, answer)));
     }
 
     /** Built from the same record the deployed participants read, so this transport cannot carry a different message. */

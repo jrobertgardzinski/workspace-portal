@@ -1,6 +1,7 @@
 package com.jrobertgardzinski.offboarding.usecase;
 
 import com.jrobertgardzinski.offboarding.domain.SagaStore;
+import com.jrobertgardzinski.offboarding.domain.Decided;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import java.time.Instant;
 import java.util.Optional;
@@ -28,5 +29,10 @@ public class RecordConfirmation {
     public Optional<Recorded> execute(UUID userId, UUID sagaId, String participant,
                                                 Instant at) {
         return sagas.confirm(userId, sagaId, participant, participants, at);
+    }
+
+    /** The case, when its account's fate is already known; {@code sagaId} may be null. */
+    public Optional<Decided> alreadyDecided(UUID sagaId) {
+        return sagaId == null ? Optional.empty() : sagas.decided(sagaId);
     }
 }

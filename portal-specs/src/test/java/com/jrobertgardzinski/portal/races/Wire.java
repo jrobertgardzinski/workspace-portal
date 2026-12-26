@@ -80,6 +80,19 @@ public final class Wire {
     }
 
     /**
+     * The same, unless the lane already ends in this very sentence: an idempotent command right
+     * behind its twin changes nothing, and walking every order of the twins would only make the
+     * search longer. For commands that end a case, which the orchestrator repeats to every part
+     * each time a late mark is confirmed.
+     */
+    public void enqueueUnlessRepeated(Lane lane, String label, Runnable action) {
+        Deque<Step> queue = lanes.get(lane);
+        if (queue == null || queue.isEmpty() || !queue.peekLast().label().equals(label)) {
+            enqueue(lane, label, action);
+        }
+    }
+
+    /**
      * The same record handed over a second time — at-least-once, which the portal gets for free
      * and has to survive. It joins the TAIL of its own lane, because a broker that redelivers does
      * not thereby overtake anything already ahead of it on that partition.

@@ -1,5 +1,7 @@
 package com.jrobertgardzinski.offboarding.usecase;
 
+import com.jrobertgardzinski.offboarding.domain.Decided;
+
 import java.util.Set;
 import java.util.UUID;
 
@@ -35,22 +37,34 @@ public interface SagaAnnouncer {
     void commandMark(UUID sagaId, UUID userId, String policy, String initiatedBy);
 
     /**
-     * The participants are to ERASE what they marked — the closure, said once every required
-     * participant has confirmed, so once the case can no longer fail. It carries the leaver's
+     * The participants are to ERASE what they marked — the closure, said once identity has deleted
+     * the account, so once the case can no longer fail. It carries the leaver's
      * choices because the participants apply their rule at erasure time.
      */
     void commandErase(UUID sagaId, UUID userId, String policy, String initiatedBy);
 
     /**
      * The participants are to RESTORE what they marked — the compensation, said when the case is
-     * given up on. To every participant, not only to the ones that confirmed: a mark whose
+     * given up on or the account stays. To every participant, not only to the ones that confirmed: a mark whose
      * confirmation was lost is still a mark. Putting content back applies no rule, so it carries
      * no choices.
      */
     void commandRestore(UUID sagaId, UUID userId);
 
     /**
-     * Identity is told the portal is clean: {@code PORTAL_CONTENT_PURGED}.
+     * The participants hear what follows from the account's fate: ERASE when it is gone, RESTORE
+     * when it stays.
+     */
+    default void commandWhatFollows(Decided decided) {
+        switch (decided.fate()) {
+            case GONE -> commandErase(decided.sagaId(), decided.userId(), decided.policy(), decided.initiatedBy());
+            case STAYS -> commandRestore(decided.sagaId(), decided.userId());
+        }
+    }
+
+    /**
+     * Identity is told that everything is hidden, so the account may go: {@code PORTAL_CONTENT_PURGED}.
+     * Its answer decides whether the content is destroyed or given back.
      *
      * @param userId         the leaver the verdict is about, by identity — null for a saga opened
      *                       before the id travelled with the fact

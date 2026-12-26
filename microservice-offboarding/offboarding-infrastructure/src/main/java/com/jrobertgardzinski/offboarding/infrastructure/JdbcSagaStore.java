@@ -1,7 +1,9 @@
 package com.jrobertgardzinski.offboarding.infrastructure;
 
 import com.jrobertgardzinski.closure.ClosureInitiator;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.Compensated;
+import com.jrobertgardzinski.offboarding.domain.Decided;
 import com.jrobertgardzinski.offboarding.domain.Opening;
 import com.jrobertgardzinski.offboarding.domain.Recorded;
 import com.jrobertgardzinski.offboarding.domain.Retry;
@@ -183,8 +185,6 @@ public class JdbcSagaStore implements SagaStore {
             Set<String> quorum = target.get().recordedParticipants().orElse(required);
             boolean completed = confirmedParticipants(connection, saga).containsAll(quorum)
                     && completeStarted(connection, saga, at);
-            // the policy rides back out with the completing confirmation: it is what the closure
-            // command carries, and this is the moment the closure is sent
             return Optional.of(new Recorded(saga, target.get().securitySagaId(), completed,
                     target.get().policy(), target.get().initiatedBy(), target.get().userId(),
                     target.get().email()));
@@ -201,7 +201,7 @@ public class JdbcSagaStore implements SagaStore {
         // spells out both spellings of "no quorum recorded"
         try (Connection connection = dataSource.getConnection();
              PreparedStatement update = connection.prepareStatement(
-                     "UPDATE offboarding_sagas SET state = 'COMPLETED', running_email = NULL, "
+                     "UPDATE offboarding_sagas SET state = 'COMPLETED', "
                              + "updated_at = ? WHERE id = ? AND state = 'STARTED' "
                              + "AND (required_participants IS NULL OR required_participants = '')")) {
             update.setTimestamp(1, Timestamp.from(at));
@@ -209,6 +209,47 @@ public class JdbcSagaStore implements SagaStore {
             return update.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new IllegalStateException("could not complete offboarding saga", e);
+        }
+    }
+
+    @Override
+    public Optional<Decided> decide(UUID sagaId, AccountFate fate, Instant at) {
+        // the first word wins on the row itself; giving the address back goes in the same statement
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement update = connection.prepareStatement(
+                     "UPDATE offboarding_sagas SET account_fate = ?, running_email = NULL, updated_at = ? "
+                             + "WHERE id = ? AND state = 'COMPLETED' AND account_fate IS NULL")) {
+            update.setString(1, fate.name());
+            update.setTimestamp(2, Timestamp.from(at));
+            update.setObject(3, sagaId);
+            return update.executeUpdate() == 1 ? decidedSaga(connection, sagaId) : Optional.empty();
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not write down the account's fate", e);
+        }
+    }
+
+    @Override
+    public Optional<Decided> decided(UUID sagaId) {
+        try (Connection connection = dataSource.getConnection()) {
+            return decidedSaga(connection, sagaId);
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not read the account's fate", e);
+        }
+    }
+
+    private static Optional<Decided> decidedSaga(Connection connection, UUID sagaId) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT account_fate, user_id, policy, initiated_by FROM offboarding_sagas decided "
+                        + "WHERE id = ? AND account_fate IS NOT NULL AND NOT EXISTS "
+                        + "(SELECT 1 FROM offboarding_sagas newer "
+                        + "WHERE newer.user_id = decided.user_id AND newer.account_fate IS NULL)")) {
+            select.setObject(1, sagaId);
+            try (ResultSet rows = select.executeQuery()) {
+                return rows.next()
+                        ? Optional.of(new Decided(sagaId, AccountFate.valueOf(rows.getString(1)),
+                                rows.getObject(2, UUID.class), rows.getString(3), rows.getString(4)))
+                        : Optional.empty();
+            }
         }
     }
 
@@ -259,8 +300,8 @@ public class JdbcSagaStore implements SagaStore {
                     // retries exhausted — give up, freeing the email for a future saga, and tell
                     // the caller who DID confirm so the failure can name the partial purge
                     try (PreparedStatement update = connection.prepareStatement(
-                            "UPDATE offboarding_sagas SET state = 'COMPENSATED', running_email = NULL, "
-                                    + "updated_at = ? WHERE id = ? AND state = 'STARTED'")) {
+                            "UPDATE offboarding_sagas SET state = 'COMPENSATED', account_fate = 'STAYS', "
+                                    + "running_email = NULL, updated_at = ? WHERE id = ? AND state = 'STARTED'")) {
                         update.setTimestamp(1, Timestamp.from(at));
                         update.setObject(2, saga.id());
                         if (update.executeUpdate() == 1) {
@@ -317,7 +358,7 @@ public class JdbcSagaStore implements SagaStore {
         try (Connection connection = dataSource.getConnection()) {
             try (PreparedStatement confirmations = connection.prepareStatement(
                     "DELETE FROM offboarding_confirmations WHERE saga_id IN "
-                            + "(SELECT id FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
+                            + "(SELECT id FROM offboarding_sagas WHERE account_fate IS NOT NULL "
                             + "AND updated_at < ?)")) {
                 confirmations.setTimestamp(1, Timestamp.from(olderThan));
                 confirmations.executeUpdate();
@@ -326,13 +367,13 @@ public class JdbcSagaStore implements SagaStore {
             // service has forgotten point at nothing worth finding
             try (PreparedStatement joiningFacts = connection.prepareStatement(
                     "DELETE FROM offboarding_saga_facts WHERE saga_id IN "
-                            + "(SELECT id FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
+                            + "(SELECT id FROM offboarding_sagas WHERE account_fate IS NOT NULL "
                             + "AND updated_at < ?)")) {
                 joiningFacts.setTimestamp(1, Timestamp.from(olderThan));
                 joiningFacts.executeUpdate();
             }
             try (PreparedStatement sagas = connection.prepareStatement(
-                    "DELETE FROM offboarding_sagas WHERE state IN ('COMPLETED', 'COMPENSATED') "
+                    "DELETE FROM offboarding_sagas WHERE account_fate IS NOT NULL "
                             + "AND updated_at < ?")) {
                 sagas.setTimestamp(1, Timestamp.from(olderThan));
                 return sagas.executeUpdate();
@@ -370,7 +411,7 @@ public class JdbcSagaStore implements SagaStore {
     }
 
     private static Optional<Target> runningSaga(Connection connection, String email) throws SQLException {
-        // running_email is the V2 latch column: set while STARTED, NULL after — so this is both
+        // running_email is the V2 latch column: set until the account's fate is known — so this is both
         // the lookup and the uniqueness the constraint enforces
         try (PreparedStatement select = connection.prepareStatement(
                 "SELECT id, required_participants, security_saga_id, policy, initiated_by, user_id, email "
@@ -411,7 +452,7 @@ public class JdbcSagaStore implements SagaStore {
             return;
         }
         try (PreparedStatement update = connection.prepareStatement(
-                "UPDATE offboarding_sagas SET security_saga_id = ? WHERE id = ? AND state = 'STARTED'")) {
+                "UPDATE offboarding_sagas SET security_saga_id = ? WHERE id = ? AND account_fate IS NULL")) {
             update.setObject(1, securitySagaId);
             update.setObject(2, running.id());
             update.executeUpdate();
@@ -445,7 +486,7 @@ public class JdbcSagaStore implements SagaStore {
         }
         try (PreparedStatement update = connection.prepareStatement(
                 "UPDATE offboarding_sagas SET initiated_by = ?, policy = NULL "
-                        + "WHERE id = ? AND state = 'STARTED'")) {
+                        + "WHERE id = ? AND account_fate IS NULL")) {
             update.setString(1, ClosureInitiator.SELF.wire());
             update.setObject(2, running.id());
             update.executeUpdate();
@@ -484,14 +525,14 @@ public class JdbcSagaStore implements SagaStore {
     }
 
     /**
-     * The once-latch: only the update that actually flips STARTED reports completion. Clearing
-     * running_email in the same statement releases the per-email latch atomically. What the
+     * The once-latch: only the update that actually flips STARTED reports completion. The per-email
+     * latch stays held until the account's fate is known (see {@link #decide}). What the
      * completion announces is not this store's business: the scenario says it, in the outbox, in
      * this same transaction.
      */
     private static boolean completeStarted(Connection connection, UUID sagaId, Instant at) throws SQLException {
         try (PreparedStatement update = connection.prepareStatement(
-                "UPDATE offboarding_sagas SET state = 'COMPLETED', running_email = NULL, updated_at = ? "
+                "UPDATE offboarding_sagas SET state = 'COMPLETED', updated_at = ? "
                         + "WHERE id = ? AND state = 'STARTED'")) {
             update.setTimestamp(1, Timestamp.from(at));
             update.setObject(2, sagaId);

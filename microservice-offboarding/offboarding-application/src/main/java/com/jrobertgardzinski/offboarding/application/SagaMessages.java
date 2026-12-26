@@ -178,6 +178,8 @@ public final class SagaMessages {
                 .put("type", type)
                 .put("email", email)
                 .put("version", 1);
+        // this service's own handle on the case: identity echoes it when it says what became of the account
+        node.put(ClosureMessages.Field.CASE_ID, sagaId.toString());
         if (securitySagaId != null) {
             node.put("sagaId", securitySagaId.toString());
         }

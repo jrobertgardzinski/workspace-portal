@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
+import java.util.UUID;
+import java.time.Instant;
 
 import static com.jrobertgardzinski.offboarding.application.RouterFixture.router;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @PactTestFor(providerName = "microservice-security", providerType = ProviderType.ASYNCH,
         pactVersion = PactSpecVersion.V3)
 class DeletionRequestContractTest {
+
+    private static final UUID CASE = UUID.fromString("3f0c6d1e-52b7-4a86-9d0e-7c1b2a4e8f55");
 
     @Pact(consumer = "microservice-offboarding")
     MessagePact deletionRequested(MessagePactBuilder builder) {
@@ -78,6 +82,48 @@ class DeletionRequestContractTest {
                         .stringType("comments", "ANONYMIZE_AUTHOR")
                         .closeObject())
                 .toPact();
+    }
+
+    @Pact(consumer = "microservice-offboarding")
+    MessagePact accountGone(MessagePactBuilder builder) {
+        return builder.expectsToReceive("an account gone answer")
+                .withContent(new PactDslJsonBody()
+                        .stringValue("type", "ACCOUNT_GONE")
+                        .uuid("caseId", CASE))
+                .toPact();
+    }
+
+    @Pact(consumer = "microservice-offboarding")
+    MessagePact accountStays(MessagePactBuilder builder) {
+        return builder.expectsToReceive("an account stays answer")
+                .withContent(new PactDslJsonBody()
+                        .stringValue("type", "ACCOUNT_STAYS")
+                        .uuid("caseId", CASE))
+                .toPact();
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "accountGone")
+    void theAccountIsGoneSoTheContentIsErased(List<Message> messages) {
+        assertEquals(List.of("ERASE_USER_CONTENT"), whatFollows(messages));
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "accountStays")
+    void theAccountStaysSoTheContentIsRestored(List<Message> messages) {
+        assertEquals(List.of("RESTORE_USER_CONTENT"), whatFollows(messages));
+    }
+
+    /** What the router says to the answer about a case whose content is all hidden. */
+    private static List<String> whatFollows(List<Message> messages) {
+        RouterFixture fixture = router();
+        UUID leaver = RouterFixture.idOf("leaver@example.com");
+        fixture.store.startWithId(CASE, UUID.randomUUID(), "leaver@example.com", leaver, Instant.parse("2026-07-11T12:00:00Z"));
+        RouterFixture.PARTICIPANT_BY_TOPIC.values().forEach(participant ->
+                fixture.router.handle(Source.participant(participant),
+                        "{\"type\":\"USER_CONTENT_PURGED\",\"userId\":\"" + leaver + "\",\"version\":1}"));
+        return fixture.router.handle(Source.SECURITY, messages.get(0).contentsAsString()).stream()
+                .map(SagaMessage::type).toList();
     }
 
     @Test

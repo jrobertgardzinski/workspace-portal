@@ -1,11 +1,11 @@
 Feature: Collecting the CONFIRMATIONS — the last one settles the CASE
 
   Each content participant answers the PURGE with a CONFIRMATION. One early answer
-  settles nothing; the last one does two things in strict order: commands the
-  ERASURE — the closure, the point of no return — and only then announces the
-  single OUTCOME security waits for. A CONFIRMATION that fits no open CASE — a
-  stray, or a late echo of a CASE the portal already gave up on — changes nothing:
-  an announced OUTCOME is never rewritten.
+  settles nothing; the last one announces the single OUTCOME security waits for:
+  everything is hidden, the account may go. Nothing is erased yet — that waits for
+  security's word on the ACCOUNT (settle-content.feature). A CONFIRMATION that fits
+  no open CASE never rewrites an announced OUTCOME: a stray changes nothing, and a
+  late echo of a CASE the portal gave up on has the content restored once more.
 
   Rule: An early CONFIRMATION announces nothing yet
 
@@ -23,16 +23,14 @@ Feature: Collecting the CONFIRMATIONS — the last one settles the CASE
       When collections confirms its PURGE for alice@example.com
       Then the portal announces the content of alice@example.com purged
 
-  Rule: The last CONFIRMATION also commands the ERASURE — that is what closes the CASE
+  Rule: The last CONFIRMATION erases nothing — the account may still turn out to stay
 
     Example:
-      Given security announced that alice@example.com requested deletion choosing memes=DELETE and comments=ANONYMIZE_AUTHOR
+      Given security announced that alice@example.com requested deletion
       And memes confirmed its PURGE for alice@example.com
       And comments confirmed its PURGE for alice@example.com
       When collections confirms its PURGE for alice@example.com
-      Then the portal commands the ERASURE of the content of alice@example.com
-      And the ERASURE command carries the choices memes=DELETE and comments=ANONYMIZE_AUTHOR
-      And the ERASURE is commanded before the OUTCOME is announced
+      Then no ERASURE is commanded yet
 
   Rule: A CONFIRMATION may echo the PURGE command it answers
 
@@ -56,6 +54,7 @@ Feature: Collecting the CONFIRMATIONS — the last one settles the CASE
       And the PURGE deadline passed and every retry was exhausted
       When every content service confirms its PURGE for alice@example.com echoing the PURGE command the portal gave up on
       Then the portal never announces the content of alice@example.com purged
+      And the portal commands the content of alice@example.com RESTORED 4 times
 
   Rule: A CONFIRMATION from a closed CASE does not touch a new one
 
@@ -65,3 +64,4 @@ Feature: Collecting the CONFIRMATIONS — the last one settles the CASE
       And security announces another deletion request for alice@example.com
       When every content service confirms its PURGE for alice@example.com echoing the PURGE command the portal gave up on
       Then the portal never announces the content of alice@example.com purged
+      And the portal commands the content of alice@example.com RESTORED 1 times

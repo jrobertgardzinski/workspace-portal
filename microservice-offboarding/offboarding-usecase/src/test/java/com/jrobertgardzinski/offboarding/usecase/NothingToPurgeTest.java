@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.offboarding.usecase;
 
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
 import io.qameta.allure.Epic;
 import io.qameta.allure.Feature;
@@ -40,6 +41,7 @@ class NothingToPurgeTest {
 
         BeginOffboarding.Begun first = withoutParticipants.execute(firstFact, ALICE, T0);
         assertTrue(first.completedNow(), "nobody to command: this case really is clean");
+        store.decide(first.sagaId(), AccountFate.STAYS, T0);
 
         // the content services are back, and alice asks again — a NEW case, with a real quorum
         BeginOffboarding.Begun current = new BeginOffboarding(store, THREE)

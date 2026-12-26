@@ -6,6 +6,7 @@ import com.jrobertgardzinski.offboarding.application.Source;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jrobertgardzinski.offboarding.usecase.BeginOffboarding;
+import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import io.qameta.allure.Epic;
@@ -59,6 +60,7 @@ class VerdictCorrelationTest {
         Set<String> participants = Set.copyOf(TOPICS.values());
         router = Routers.recording(new BeginOffboarding(store, participants),
                 new RecordConfirmation(store, participants),
+                new DecideByAccountFate(store),
                 new SweepOverdue(store, TIMEOUT),
                 mapper, movingClock());
     }
@@ -114,6 +116,7 @@ class VerdictCorrelationTest {
         // a portal with no content participants: the saga completes on the spot
         RecordingRouter bare = Routers.recording(new BeginOffboarding(store, Set.of()),
                 new RecordConfirmation(store, Set.of()),
+                new DecideByAccountFate(store),
                 new SweepOverdue(store, TIMEOUT), mapper, movingClock());
         UUID securitySaga = UUID.randomUUID();
         UUID factId = UUID.randomUUID();

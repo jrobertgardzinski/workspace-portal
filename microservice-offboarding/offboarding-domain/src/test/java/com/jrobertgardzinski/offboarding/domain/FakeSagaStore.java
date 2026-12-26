@@ -57,11 +57,13 @@ public class FakeSagaStore implements SagaStore {
         public final String initiatedBy;
         /** The leaver's identity as security stated it; null on a saga opened by an older fact. */
         public final UUID userId;
+        /** Null while nobody knows what became of the account. */
+        public final AccountFate fate;
 
         private Saga(UUID id, UUID factId, String email, String state, Instant createdAt,
                      Instant updatedAt, Set<String> confirmed, int retries,
                      String policy, UUID securitySagaId, Set<String> requiredParticipants,
-                     String initiatedBy, UUID userId) {
+                     String initiatedBy, UUID userId, AccountFate fate) {
             this.id = id;
             this.factId = factId;
             this.email = email;
@@ -76,6 +78,7 @@ public class FakeSagaStore implements SagaStore {
                     ? null : Set.copyOf(requiredParticipants);
             this.initiatedBy = initiatedBy;
             this.userId = userId;
+            this.fate = fate;
         }
 
         /** A case just opened: STARTED, nobody confirmed, no retry charged. */
@@ -83,40 +86,49 @@ public class FakeSagaStore implements SagaStore {
                            Set<String> requiredParticipants, Instant createdAt, String initiatedBy,
                            UUID userId) {
             return new Saga(id, factId, email, "STARTED", createdAt, createdAt, Set.of(), 0,
-                    policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+                    policy, securitySagaId, requiredParticipants, initiatedBy, userId, null);
         }
 
         private Saga handedTo(UUID newSecuritySagaId) {
             return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed,
-                    retries, policy, newSecuritySagaId, requiredParticipants, initiatedBy, userId);
+                    retries, policy, newSecuritySagaId, requiredParticipants, initiatedBy, userId, fate);
         }
 
         /** The owner's own request: the case is theirs now, and an administrator's conditions go. */
         private Saga adoptedByItsOwner() {
             return new Saga(id, factId, email, state, createdAt, updatedAt, confirmed,
                     retries, null, securitySagaId, requiredParticipants, ClosureInitiator.SELF.wire(),
-                    userId);
+                    userId, fate);
         }
 
         private Saga confirmedBy(String participant) {
             Set<String> more = new HashSet<>(confirmed);
             more.add(participant);
             return new Saga(id, factId, email, state, createdAt, updatedAt, more,
-                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId, fate);
         }
 
         private Saga finishedAs(String finalState, Instant at) {
             return new Saga(id, factId, email, finalState, createdAt, at, confirmed,
-                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId, fate);
+        }
+
+        private Saga decidedAs(AccountFate fate, Instant at) {
+            return new Saga(id, factId, email, state, createdAt, at, confirmed,
+                    retries, policy, securitySagaId, requiredParticipants, initiatedBy, userId, fate);
+        }
+
+        private Decided decided() {
+            return new Decided(id, fate, userId, policy, initiatedBy);
         }
 
         private Saga retriedAt(Instant at) {
             return new Saga(id, factId, email, state, createdAt, at, confirmed,
-                    retries + 1, policy, securitySagaId, requiredParticipants, initiatedBy, userId);
+                    retries + 1, policy, securitySagaId, requiredParticipants, initiatedBy, userId, fate);
         }
 
         private boolean finished() {
-            return "COMPLETED".equals(state) || "COMPENSATED".equals(state);
+            return fate != null;
         }
     }
 
@@ -186,10 +198,8 @@ public class FakeSagaStore implements SagaStore {
             Set<String> quorum = saga.requiredParticipants == null
                     ? required : saga.requiredParticipants;
             if (saga.confirmed.containsAll(quorum)) {
-                saga = saga.finishedAs("COMPLETED", at);   // the once-latch: running() no longer finds it
+                saga = saga.finishedAs("COMPLETED", at);   // the once-latch: nothing completes it again
                 sagas.put(saga.id, saga);
-                // the policy rides back out with the completing confirmation: the caller sends
-                // the CLOSURE command next, and that is what carries it to the participants
                 return new Recorded(saga.id, saga.securitySagaId, true, saga.policy, saga.initiatedBy,
                         saga.userId, saga.email);
             }
@@ -213,6 +223,22 @@ public class FakeSagaStore implements SagaStore {
     }
 
     @Override
+    public Optional<Decided> decide(UUID sagaId, AccountFate fate, Instant at) {
+        Optional<Saga> waiting = sagas.find(sagaId)
+                .filter(saga -> "COMPLETED".equals(saga.state) && saga.fate == null)
+                .map(saga -> saga.decidedAs(fate, at));
+        waiting.ifPresent(saga -> sagas.put(sagaId, saga));
+        return waiting.map(Saga::decided);
+    }
+
+    @Override
+    public Optional<Decided> decided(UUID sagaId) {
+        return sagas.find(sagaId).filter(saga -> saga.fate != null)
+                .filter(saga -> !hasAnOpenCase(saga.userId))
+                .map(Saga::decided);
+    }
+
+    @Override
     public SweepResult sweepOverdue(Instant cutoff, int maxRetries, Instant at, Unasked unasked) {
         List<Retry> retries = new ArrayList<>();
         List<Compensated> compensated = new ArrayList<>();
@@ -229,7 +255,7 @@ public class FakeSagaStore implements SagaStore {
                     retries.add(new Retry(saga.id, saga.email, saga.policy, saga.initiatedBy,
                             saga.retries, saga.userId));
                 } else {
-                    sagas.put(saga.id, saga.finishedAs("COMPENSATED", at));
+                    sagas.put(saga.id, saga.finishedAs("COMPENSATED", at).decidedAs(AccountFate.STAYS, at));
                     compensated.add(new Compensated(saga.id, saga.email, Set.copyOf(saga.confirmed),
                             saga.securitySagaId, saga.userId));
                 }
@@ -319,8 +345,13 @@ public class FakeSagaStore implements SagaStore {
 
     private Optional<Saga> running(String email) {
         return sagas.all().stream()
-                .filter(saga -> saga.email.equals(email) && "STARTED".equals(saga.state))
+                .filter(saga -> saga.email.equals(email) && saga.fate == null)
                 .findFirst();
+    }
+
+    private boolean hasAnOpenCase(UUID userId) {
+        return userId != null && sagas.all().stream()
+                .anyMatch(saga -> userId.equals(saga.userId) && saga.fate == null);
     }
 
     private Optional<Saga> runningOf(UUID userId) {

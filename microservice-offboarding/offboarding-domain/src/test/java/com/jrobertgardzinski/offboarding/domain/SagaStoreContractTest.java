@@ -110,6 +110,7 @@ public abstract class SagaStoreContractTest {
         String alice = anAddress("alice");
         UUID first = aCaseFor(alice);
         assertTrue(store().complete(first, T0));
+        assertTrue(store().decide(first, AccountFate.STAYS, T0).isPresent());
 
         UUID second = store().start(UUID.randomUUID(), alice, idOf(alice), LATER);
 
@@ -299,6 +300,65 @@ public abstract class SagaStoreContractTest {
                         + "not a pardon");
     }
 
+    // ---- the account's fate -------------------------------------------------------------------
+
+    @Test
+    @DisplayName("the first word on the account's fate decides the case, and later ones change nothing")
+    void the_first_word_decides() {
+        String alice = anAddress("alice");
+        UUID saga = aCaseFor(alice);
+        assertTrue(store().complete(saga, T0));
+        assertEquals(Optional.empty(), store().decided(saga));
+
+        Decided gone = new Decided(saga, AccountFate.GONE, idOf(alice), null, null);
+        assertEquals(Optional.of(gone), store().decide(saga, AccountFate.GONE, T0));
+        assertEquals(Optional.empty(), store().decide(saga, AccountFate.STAYS, T0));
+
+        assertEquals(Optional.of(gone), store().decided(saga));
+    }
+
+    @Test
+    @DisplayName("a case still collecting confirmations cannot be decided")
+    void a_running_case_is_not_decided() {
+        UUID saga = aCaseFor(anAddress("alice"));
+
+        assertEquals(Optional.empty(), store().decide(saga, AccountFate.GONE, T0));
+        assertEquals(Optional.empty(), store().decided(saga));
+    }
+
+    @Test
+    @DisplayName("a case given up on is decided: the account stays")
+    void giving_up_decides_that_the_account_stays() {
+        UUID saga = aCaseFor(anAddress("alice"));
+        store().sweepOverdue(LATER, 0, LATER);
+
+        assertEquals(Optional.of(AccountFate.STAYS), store().decided(saga).map(Decided::fate));
+    }
+
+    @Test
+    @DisplayName("while the account's fate is unknown a new request joins the case, and retention leaves it alone")
+    void a_case_waiting_for_the_fate_is_still_open() {
+        String alice = anAddress("alice");
+        UUID saga = aCaseFor(alice);
+        assertTrue(store().complete(saga, T0));
+
+        store().deleteFinishedBefore(LATER);
+
+        assertEquals(saga, store().start(UUID.randomUUID(), alice, idOf(alice), LATER));
+    }
+
+    @Test
+    @DisplayName("a decided case says nothing more once the same person has a newer case open")
+    void a_newer_case_silences_the_decided_one() {
+        String alice = anAddress("alice");
+        UUID givenUp = aCaseFor(alice);
+        store().sweepOverdue(LATER, 0, LATER);
+        store().start(UUID.randomUUID(), alice, idOf(alice), LATER);
+
+        assertEquals(Optional.empty(), store().decided(givenUp),
+                "giving the content back again would show what the newer case is hiding");
+    }
+
     // ---- retention -------------------------------------------------------------------------
 
     @Test
@@ -308,6 +368,7 @@ public abstract class SagaStoreContractTest {
         String bob = anAddress("bob");
         UUID done = aCaseFor(alice);
         assertTrue(store().complete(done, T0));
+        assertTrue(store().decide(done, AccountFate.GONE, T0).isPresent());
         UUID running = aCaseFor(bob);
 
         int dropped = store().deleteFinishedBefore(LATER);

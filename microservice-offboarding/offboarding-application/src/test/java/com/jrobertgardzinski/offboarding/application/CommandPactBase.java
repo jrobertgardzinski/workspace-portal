@@ -40,7 +40,7 @@ public final class CommandPactBase {
 
     /**
      * The CLOSURE, produced the only way the router ever produces one: every required participant
-     * confirms, and the last confirmation emits it. The policy the fact carried is ferried back
+     * confirms, and then security says that the account is gone. The policy the fact carried is ferried back
      * out on it — the participants apply their rule at erasure time, which is why the closure and
      * not the mark is what needs it. The fact is an ADMINISTRATOR's, because that is the only
      * closure whose rule a participant may honour: a self-requested one destroys regardless.
@@ -53,11 +53,10 @@ public final class CommandPactBase {
                         + "\"policy\":{\"memes\":\"KEEP_POPULAR_ANONYMIZED:100\","
                         + "\"comments\":\"ANONYMIZE_AUTHOR\"},"
                         + "\"version\":1}");
-        List<SagaMessage> out = List.of();
-        for (String topic : RouterFixture.PARTICIPANT_BY_TOPIC.keySet()) {
-            out = fixture.router.handle(Source.participant(RouterFixture.PARTICIPANT_BY_TOPIC.get(topic)), confirmation());
-        }
-        return onCommands(out);
+        RouterFixture.PARTICIPANT_BY_TOPIC.values().forEach(participant ->
+                fixture.router.handle(Source.participant(participant), confirmation()));
+        return onCommands(fixture.router.handle(Source.SECURITY,
+                "{\"type\":\"ACCOUNT_GONE\",\"caseId\":\"" + fixture.store.all().getFirst().id + "\",\"version\":1}"));
     }
 
     /**
