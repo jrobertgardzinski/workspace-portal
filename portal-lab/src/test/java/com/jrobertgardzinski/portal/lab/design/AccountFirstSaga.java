@@ -14,7 +14,7 @@ import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
 import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
-import com.jrobertgardzinski.orchestration.test.Estate;
+import com.jrobertgardzinski.orchestration.test.Architecture;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.InMemoryInbox;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
@@ -46,7 +46,7 @@ import java.util.UUID;
  *       late, or re-commanded by a replayed fact), so it hears the fate again: RESTORE or ERASE.</li>
  * </ul>
  */
-public final class DesignBPrime {
+public final class AccountFirstSaga {
 
     public static final String NAME = "B′";
 
@@ -63,22 +63,22 @@ public final class DesignBPrime {
     private final boolean repeatsTheFate;
     private final boolean keepsARefusedAccount;
 
-    private DesignBPrime(World world, boolean repeatsTheFate, boolean keepsARefusedAccount) {
+    private AccountFirstSaga(World world, boolean repeatsTheFate, boolean keepsARefusedAccount) {
         this.world = world;
         this.repeatsTheFate = repeatsTheFate;
         this.keepsARefusedAccount = keepsARefusedAccount;
         Wire wire = world.wire();
 
         // ---- offboarding: B's use cases, the lab's scenarios, and each case's fate, all in its database
-        FakeTransactions offboarding = world.estate().database(Parts.OFFBOARDING);
+        FakeTransactions offboarding = world.architecture().database(Parts.OFFBOARDING);
         this.cases = new FakeSagaStore(offboarding);
         this.offboardingSays = new InMemoryOutbox<>(offboarding, wire.topics());
         this.commands = new SagaAnnouncerOnRecords(offboardingSays::append, SagaAnnouncerOnRecords.markUnsentOn(wire));
         this.fates = new InMemoryTable<>(offboarding);
-        Set<String> participants = Set.copyOf(DesignB.PARTICIPANTS);
+        Set<String> participants = Set.copyOf(ContentFirstSaga.PARTICIPANTS);
         this.begin = new BeginOffboarding(cases, participants);
         this.confirm = new RecordConfirmation(cases, participants);
-        OrchestrationRunner offboardingRuns = world.estate().runner(Parts.OFFBOARDING);
+        OrchestrationRunner offboardingRuns = world.architecture().runner(Parts.OFFBOARDING);
         wire.consume(Parts.OFFBOARDING, Wire.SECURITY_EVENTS, post -> {
             switch (post.message()) {
                 case Message.AccountDeletionRequested fact -> offboardingRuns.run(new Open(), OffboardingGlue.opening(fact));
@@ -87,7 +87,7 @@ public final class DesignBPrime {
                 default -> { }
             }
         });
-        for (String participant : DesignB.PARTICIPANTS) {
+        for (String participant : ContentFirstSaga.PARTICIPANTS) {
             wire.consume(Parts.OFFBOARDING, topicOf(participant), post -> {
                 if (post.message() instanceof Message.Confirmation confirmation) {
                     offboardingRuns.run(new Record(), OffboardingGlue.recording(confirmation, participant));
@@ -98,19 +98,19 @@ public final class DesignBPrime {
         SweepOverdue overdue = new SweepOverdue(cases, SweepOverdue.DEFAULT_PURGE_TIMEOUT);
         world.everyTick(() -> offboardingRuns.run(new Sweep(overdue), null));
 
-        DesignB.participantsReadCommands(world);
+        ContentFirstSaga.participantsReadCommands(world);
 
         // ---- identity: deletes the account, or keeps it when it refuses, once per message id
         FakeTransactions identity = world.identity().database();
         this.identitySays = new InMemoryOutbox<>(identity, wire.topics());
         OrchestrationRunner identityRuns =
                 new OrchestrationRunner(identity, OrchestrationListener.NONE, new InMemoryInbox(identity));
-        wire.consume(DesignB.IDENTITY_GROUP, Wire.OFFBOARDING_EVENTS, post -> {
+        wire.consume(ContentFirstSaga.IDENTITY_GROUP, Wire.OFFBOARDING_EVENTS, post -> {
             if (post.message() instanceof Message.ContentHidden hidden) {
                 try {
                     identityRuns.runOnce(hidden.id(), new DeleteTheAccount(), hidden);
-                } catch (Estate.DistributedTransaction notDeployable) {
-                    throw notDeployable;   // the estate refusing the arrangement, not the account refusing
+                } catch (Architecture.DistributedTransaction notDeployable) {
+                    throw notDeployable;   // the architecture refusing the arrangement, not the account refusing
                 } catch (RuntimeException refused) {
                     if (!keepsARefusedAccount) {
                         throw refused;
@@ -124,17 +124,17 @@ public final class DesignBPrime {
 
     /** What {@code Run} hands the product's scenario: the deletion begun with the portal awaited, as in B. */
     public static ContentPurge closing(World world) {
-        return new DesignBPrime(world, true, true).purge();
+        return new AccountFirstSaga(world, true, true).purge();
     }
 
     /** A control: B′ without its second rule — a part that hides after the fate is known is not told again. */
     public static ContentPurge forgettingLateHiders(World world) {
-        return new DesignBPrime(world, false, true).purge();
+        return new AccountFirstSaga(world, false, true).purge();
     }
 
     /** A control: B′ without its first rule — a refused deletion is retried until the broker gives up. */
     public static ContentPurge retryingARefusal(World world) {
-        return new DesignBPrime(world, true, false).purge();
+        return new AccountFirstSaga(world, true, false).purge();
     }
 
     private ContentPurge purge() {

@@ -1,9 +1,9 @@
 package com.jrobertgardzinski.portal.lab.matrix;
 
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.portal.lab.design.DesignA;
-import com.jrobertgardzinski.portal.lab.design.DesignB;
-import com.jrobertgardzinski.portal.lab.design.DesignBPrime;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.portal.lab.design.AllInOneTransaction;
+import com.jrobertgardzinski.portal.lab.design.ContentFirstSaga;
+import com.jrobertgardzinski.portal.lab.design.AccountFirstSaga;
 import com.jrobertgardzinski.portal.lab.laws.Law;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.Snapshot;
@@ -53,16 +53,16 @@ class ClosingAnAccountTest {
     }
 
     static final List<Design> DESIGNS = List.of(
-            new Design(DesignA.NAME, List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS),
-                    DesignA::new, List.of(
+            new Design(AllInOneTransaction.NAME, List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS),
+                    AllInOneTransaction::new, List.of(
                     "scenariusze: StartAccountDeletion; w jego transakcji MARK i ERASE w trzech częściach"
                             + " oraz BeginAccountDeletion bez czekania na portal (DeleteAccount, pożegnanie)",
-                    "porty i adaptery: ContentPurge (DesignA), ClosureAnnouncer (tylko pożegnanie)",
+                    "porty i adaptery: ContentPurge (AllInOneTransaction), ClosureAnnouncer (tylko pożegnanie)",
                     "tabele: bez nowych; outbox tożsamości na pożegnanie",
                     "zegary: brak")),
-            new Design(DesignB.NAME,
+            new Design(ContentFirstSaga.NAME,
                     List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS, Parts.OFFBOARDING),
-                    DesignB::closing, List.of(
+                    ContentFirstSaga::closing, List.of(
                     "scenariusze: StartAccountDeletion, BeginAccountDeletion z czekaniem na portal,"
                             + " OpenOffboarding, RecordPurgeConfirmation, trzech uczestników (MARK, ERASE,"
                             + " RESTORE), CompletePurge, CompensatePurge, sweepery SweepOverdueSagas"
@@ -77,9 +77,9 @@ class ClosingAnAccountTest {
                     "zegary: offboarding 120 s × 4 próby i nie ocenia sprawy, której MARK nie wyszedł;"
                             + " tożsamość oddaje konto po 12 min, nie wiedząc o offboardingu; ponowień"
                             + " uczestników (90 s) i alarmu po 30 min laboratorium nie gra")),
-            new Design(DesignBPrime.NAME,
+            new Design(AccountFirstSaga.NAME,
                     List.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS, Parts.OFFBOARDING),
-                    DesignBPrime::closing, List.of(
+                    AccountFirstSaga::closing, List.of(
                     "nowe zdania: ContentHidden (offboarding → tożsamość), AccountGone i AccountStays"
                             + " (tożsamość → offboarding); nie ma ich w ClosureMessages, ClosureAnnouncer"
                             + " ani SagaAnnouncer",
@@ -121,7 +121,7 @@ class ClosingAnAccountTest {
         int arrangement = Integer.parseInt(cell[1]);
         Run.Outcome outcome = Run.of(arrangement(design, arrangement), World.Contract.valueOf(cell[2]),
                 Run.Fault.valueOf(cell[3]), Long.parseLong(cell[4]), design.purge());
-        System.out.println(arrangement(design, arrangement) + (outcome.refusedByEstate() ? ": ODMOWA" : ""));
+        System.out.println(arrangement(design, arrangement) + (outcome.refusedByArchitecture() ? ": ODMOWA" : ""));
         for (Snapshot snapshot : outcome.observed()) {
             System.out.println("  " + snapshot);
         }
@@ -232,7 +232,7 @@ class ClosingAnAccountTest {
     }
 
     private static int arrangements(Design design) {
-        return (int) Estate.everyArrangement(design.parts().toArray(String[]::new)).count();
+        return (int) Architecture.everyArrangement(design.parts().toArray(String[]::new)).count();
     }
 
     /** "1–52, oba kontrakty", or each contract with its own arrangements, plus the layout of a lone one. */
@@ -263,7 +263,7 @@ class ClosingAnAccountTest {
             }
             return (messages.getMin() == messages.getMax() ? String.valueOf(messages.getMin())
                     : messages.getMin() + "–" + messages.getMax() + " (ponowne dostawy)")
-                    + ", gdy konto odchodzi, czas stoi i Estate nie odmawia";
+                    + ", gdy konto odchodzi, czas stoi i Architecture nie odmawia";
         }
     }
 
@@ -277,11 +277,11 @@ class ClosingAnAccountTest {
         for (long seed = 0; seed < SEEDS; seed++) {
             Run.Outcome outcome = Run.of(arrangement(design, cell.arrangement()), cell.contract(), cell.fault(), seed,
                     design.purge());
-            refused |= outcome.refusedByEstate();
-            if (!outcome.refusedByEstate()) {
+            refused |= outcome.refusedByArchitecture();
+            if (!outcome.refusedByArchitecture()) {
                 checked.addAll(outcome.checked());
             }
-            if (cell.fault() == Run.Fault.NONE && !outcome.refusedByEstate()) {
+            if (cell.fault() == Run.Fault.NONE && !outcome.refusedByArchitecture()) {
                 messages.add(outcome.observed().getLast().messages());
                 topics.addAll(outcome.topics());
             }
@@ -303,9 +303,9 @@ class ClosingAnAccountTest {
         return "-Dlab.cell=" + design.name() + "/" + arrangement + "/";
     }
 
-    /** A fresh estate in the given arrangement of the design's parts, counted from 1 in Estate's own order. */
-    static Estate arrangement(Design design, int number) {
-        return Estate.everyArrangement(design.parts().toArray(String[]::new)).skip(number - 1L).findFirst().orElseThrow();
+    /** A fresh architecture in the given arrangement of the design's parts, counted from 1 in Architecture's own order. */
+    static Architecture arrangement(Design design, int number) {
+        return Architecture.everyArrangement(design.parts().toArray(String[]::new)).skip(number - 1L).findFirst().orElseThrow();
     }
 
     /** 1, 2, 3, 5 as "1–3, 5". */
@@ -346,10 +346,10 @@ class ClosingAnAccountTest {
         header.append("# NIE DOTYCZY  prawa nie było o co pytać: P2 czyta się tylko, gdy konto zostało.\n");
         header.append("# ŁAMIE        pierwszy świadek: ziarno, co zaszło, komórka do powtórzenia\n");
         header.append("#              (-Dtest=ClosingAnAccountTest#one_cell -Dlab.cell=...).\n");
-        header.append("# ODMOWA       projekt otworzył transakcję w drugiej bazie i Estate jej odmówiło:\n");
+        header.append("# ODMOWA       projekt otworzył transakcję w drugiej bazie i Architecture jej odmówiło:\n");
         header.append("#              w tym układzie projektu nie da się wdrożyć.\n");
         header.append("#\n");
-        header.append("# Układy są numerowane w kolejności Estate; komórki o tym samym werdykcie są zwinięte\n");
+        header.append("# Układy są numerowane w kolejności Architecture; komórki o tym samym werdykcie są zwinięte\n");
         header.append("# w jeden wiersz, a świadek pochodzi z pierwszej z nich. Pojedynczy układ ma obok\n");
         header.append("# siebie rozkład: każda para klamer to jedna baza i części, które w niej leżą.\n");
         header.append('\n');

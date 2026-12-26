@@ -10,11 +10,11 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /** Memes' tags, in a table of memes' database, for the same reason as {@link TableContentIndex}. */
-final class TableTags implements TagRepository {
+public final class TableTags implements TagRepository {
 
     private final InMemoryTable<String, Set<Tag>> tagsByMeme;
 
-    TableTags(FakeTransactions database) {
+    public TableTags(FakeTransactions database) {
         this.tagsByMeme = new InMemoryTable<>(database);
     }
 

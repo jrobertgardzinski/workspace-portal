@@ -55,7 +55,7 @@ import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
 import com.jrobertgardzinski.orchestration.test.AnyBroker;
 import com.jrobertgardzinski.orchestration.test.Broker;
-import com.jrobertgardzinski.orchestration.test.Estate;
+import com.jrobertgardzinski.orchestration.test.Architecture;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
 import com.jrobertgardzinski.purge.PurgeRule;
@@ -78,13 +78,13 @@ import static org.mockito.Mockito.mock;
 
 /**
  * The account-closure saga deployed ONE way: the real router and the real three participants,
- * every part's rows in the database {@link Estate} gives that part, and between the parts a broker
- * known only by its contract ({@link AnyBroker}). Built anew for every run, because an estate is
+ * every part's rows in the database {@link Architecture} gives that part, and between the parts a broker
+ * known only by its contract ({@link AnyBroker}). Built anew for every run, because an architecture is
  * one arrangement and a broker is one seed's adversary.
  *
  * <p>Where {@link ClosureInOneProcess} stages its transactions as snapshots of the whole world,
  * this one opens them where production does — in the database of the part whose work it is — so
- * the estate can refuse anything one transaction would have to take back in two databases. That
+ * the architecture can refuse anything one transaction would have to take back in two databases. That
  * refusal is the whole difference between a monolith and services as far as the code can tell,
  * which is why it is the thing this class leaves to the arrangement and nothing else.
  *
@@ -109,7 +109,7 @@ import static org.mockito.Mockito.mock;
  * <p>Identity is not simulated beyond its boundary: the test plays it, announcing the closure on
  * its topic ({@link #identityClosesTheAccountOf}) and reading the verdicts addressed to it.
  */
-final class ClosureEstate {
+final class ClosureArchitecture {
 
     static final String OFFBOARDING = "offboarding";
     static final String MEMES = "memes";
@@ -162,7 +162,7 @@ final class ClosureEstate {
         }
     }
 
-    private final Estate estate;
+    private final Architecture architecture;
     private final AnyBroker<Copy> broker;
     private final Map<String, List<String>> groupsReading = new LinkedHashMap<>();
     /** Where every outbox's relay and every loop's producer hands a post: the topic's readers each get a copy. */
@@ -189,13 +189,13 @@ final class ClosureEstate {
     private final PurgeUserItems purgeItems;
     private final CollectionsClosureParticipant collectionsParticipant;
 
-    ClosureEstate(Estate estate, AnyBroker.Delivery delivery, AnyBroker.Order order) {
-        this.estate = estate;
+    ClosureArchitecture(Architecture architecture, AnyBroker.Delivery delivery, AnyBroker.Order order) {
+        this.architecture = architecture;
         this.broker = AnyBroker.guaranteeing(delivery, order, Copy::partition);
 
         // ---- offboarding: the router over its scenarios, each in a transaction of its database,
         // each saying what it says through the port, into an outbox in that same database
-        FakeTransactions offboardingDatabase = estate.database(OFFBOARDING);
+        FakeTransactions offboardingDatabase = architecture.database(OFFBOARDING);
         sagas = new FakeSagaStore(offboardingDatabase);
         InMemoryOutbox<Post> offboardingOutbox = new InMemoryOutbox<>(offboardingDatabase, topics);
         SagaAnnouncer announcer = new RenderingAnnouncer(new SagaMessages(MAPPER),
@@ -205,7 +205,7 @@ final class ClosureEstate {
                 new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, CLOCK),
                 new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, CLOCK),
                 new SweepOverdueSagas(new SweepOverdue(sagas, PURGE_TIMEOUT), announcer, CLOCK),
-                estate.runner(OFFBOARDING), MAPPER);
+                architecture.runner(OFFBOARDING), MAPPER);
         // which arrival is whose is the adapter's to say, by topic, as SagaTopics#senderOf does
         consume(OFFBOARDING, SECURITY_EVENTS, post -> offboardingHears(Source.SECURITY, post));
         consume(OFFBOARDING, MEMES_EVENTS, post -> offboardingHears(Source.participant(MEMES), post));
@@ -215,7 +215,7 @@ final class ClosureEstate {
         // ---- memes: its rows, its outbox and its transactions, all in its database (a part's
         // database IS its Transactions: the participant is handed it as production hands it the
         // engine its scenarios run on)
-        FakeTransactions memesDatabase = estate.database(MEMES);
+        FakeTransactions memesDatabase = architecture.database(MEMES);
         memes = new FakeMemeRepository(memesDatabase);
         InMemoryOutbox<Post> memesOutbox = new InMemoryOutbox<>(memesDatabase, topics);
         MemeEvents memeEvents = memeId -> MemeDeleted.of(memeId).ifPresent(deleted ->
@@ -231,7 +231,7 @@ final class ClosureEstate {
 
         // ---- comments: the saga's participant and the cascade's hop share the rows, the outbox
         // and the transaction manager, as they share the service
-        FakeTransactions commentsDatabase = estate.database(COMMENTS);
+        FakeTransactions commentsDatabase = architecture.database(COMMENTS);
         comments = new FakeCommentRepository(commentsDatabase);
         FakeCommentVotes commentVotes = new FakeCommentVotes(commentsDatabase);
         InMemoryOutbox<Post> commentsOutbox = new InMemoryOutbox<>(commentsDatabase, topics);
@@ -248,7 +248,7 @@ final class ClosureEstate {
         consume(COMMENTS, MEMES_EVENTS, post -> memeDeleted(post).ifPresent(threads::handle));
 
         // ---- collections: no outbox and no transaction, so every write commits alone
-        collections = new FakeCollectionRepository(estate.database(COLLECTIONS));
+        collections = new FakeCollectionRepository(architecture.database(COLLECTIONS));
         markItems = new MarkUserItemsForErasure(collections, CLOCK);
         purgeItems = new PurgeUserItems(collections);
         collectionsParticipant = new CollectionsClosureParticipant(markItems,
@@ -285,8 +285,8 @@ final class ClosureEstate {
         return broker;
     }
 
-    Estate estate() {
-        return estate;
+    Architecture architecture() {
+        return architecture;
     }
 
     /** Every time a consumer threw, in order. Nothing here injects a failure, so each one is the code's. */
@@ -369,7 +369,7 @@ final class ClosureEstate {
         router.handle(source, post.json());
     }
 
-    /** Where an audience lives on the deployed estate — {@code SagaTopics#topicFor}. */
+    /** Where an audience lives on the deployed architecture — {@code SagaTopics#topicFor}. */
     private static Post postOf(SagaMessage said) {
         String topic = said.destination() == Destination.PARTICIPANTS ? CONTENT_COMMANDS : OFFBOARDING_EVENTS;
         return new Post(topic, said.key(), said.payload());
@@ -441,7 +441,7 @@ final class ClosureEstate {
         try {
             return MAPPER.readTree(json);
         } catch (Exception unreadable) {
-            throw new IllegalStateException("the estate published something unreadable: " + json, unreadable);
+            throw new IllegalStateException("the architecture published something unreadable: " + json, unreadable);
         }
     }
 }

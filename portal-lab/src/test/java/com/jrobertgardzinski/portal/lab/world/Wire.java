@@ -2,7 +2,7 @@ package com.jrobertgardzinski.portal.lab.world;
 
 import com.jrobertgardzinski.orchestration.test.AnyBroker;
 import com.jrobertgardzinski.orchestration.test.Broker;
-import com.jrobertgardzinski.orchestration.test.Estate;
+import com.jrobertgardzinski.orchestration.test.Architecture;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -16,7 +16,7 @@ import java.util.function.Predicate;
 /**
  * The broker between the parts, laid out as it is deployed: topics, and consumer groups that each
  * read their own copy of a topic. Two consequences, both production's and both
- * {@code ClosureEstate}'s in portal-specs: one group's failure never holds another back, and a
+ * {@code ClosureArchitecture}'s in portal-specs: one group's failure never holds another back, and a
  * topic two conversations share — a participant's confirmation beside its cascade — reaches every
  * group that reads it, which has to ignore what is not its.
  *
@@ -61,8 +61,8 @@ public final class Wire {
     /** A consumer that threw, and on what. */
     public record Failure(String consumer, String messageId, RuntimeException cause) {
 
-        public boolean refusedByEstate() {
-            return cause instanceof Estate.DistributedTransaction;
+        public boolean refusedByArchitecture() {
+            return cause instanceof Architecture.DistributedTransaction;
         }
 
         @Override

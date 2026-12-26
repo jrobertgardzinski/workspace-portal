@@ -10,7 +10,7 @@ import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.AnyBroker.Delivery;
 import com.jrobertgardzinski.orchestration.test.AnyBroker.Order;
-import com.jrobertgardzinski.orchestration.test.Estate;
+import com.jrobertgardzinski.orchestration.test.Architecture;
 import com.jrobertgardzinski.security.domain.vo.Caller;
 import com.jrobertgardzinski.security.domain.vo.PurgeChoices;
 import com.jrobertgardzinski.security.domain.vo.StepUpAction;
@@ -28,7 +28,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * The portal as far as closing an account reaches, built on one {@link Estate}: the parts, each on
+ * The portal as far as closing an account reaches, built on one {@link Architecture}: the parts, each on
  * the database its arrangement gives it, one {@link Wire} between them, and a clock that moves only
  * when a tick is delivered: then what was held and whose hour has come goes out, and every job that
  * runs on a schedule runs — identity's {@code CompensateOverduePurges} always, a design's own sweeper
@@ -109,7 +109,7 @@ public final class World {
     private static final List<String> EVERY_PART =
             List.of(Parts.IDENTITY, Parts.OFFBOARDING, Parts.MEMES, Parts.COMMENTS, Parts.COLLECTIONS);
 
-    private final Estate estate;
+    private final Architecture architecture;
     private final AdjustableClock clock = new AdjustableClock(START, ZoneOffset.UTC);
     private final List<Runnable> onSchedule = new ArrayList<>();
     private final Wire wire;
@@ -121,14 +121,14 @@ public final class World {
     private UserId bob;
     private AccessToken alicesStepUp;
 
-    public World(Estate estate, Contract contract) {
-        this.estate = estate;
+    public World(Architecture architecture, Contract contract) {
+        this.architecture = architecture;
         this.wire = new Wire(contract, clock);
-        this.identity = new IdentityPart(estate.database(Parts.IDENTITY), estate.runner(Parts.IDENTITY), clock,
+        this.identity = new IdentityPart(architecture.database(Parts.IDENTITY), architecture.runner(Parts.IDENTITY), clock,
                 wire.topics());
-        this.memes = new MemesPart(estate.database(Parts.MEMES), clock, wire.topics());
-        this.comments = new CommentsPart(estate.database(Parts.COMMENTS), clock, wire.topics());
-        this.collections = new CollectionsPart(estate.database(Parts.COLLECTIONS), clock);
+        this.memes = new MemesPart(architecture.database(Parts.MEMES), clock, wire.topics());
+        this.comments = new CommentsPart(architecture.database(Parts.COMMENTS), clock, wire.topics());
+        this.collections = new CollectionsPart(architecture.database(Parts.COLLECTIONS), clock);
 
         // time: a tick moves the clock, lets out what was waiting for it, and runs the schedule —
         // identity gives up on a deletion the portal has not answered in time, whatever the design
@@ -233,7 +233,7 @@ public final class World {
     /** What the laws read: the committed state, never the inside of an open transaction. */
     public Snapshot snapshot() {
         for (String part : EVERY_PART) {
-            if (estate.database(part).isOpen()) {
+            if (architecture.database(part).isOpen()) {
                 throw new IllegalStateException("a snapshot inside an open transaction would see uncommitted rows");
             }
         }
@@ -287,8 +287,8 @@ public final class World {
         return memeOfAlice(1);
     }
 
-    public Estate estate() {
-        return estate;
+    public Architecture architecture() {
+        return architecture;
     }
 
     public Wire wire() {

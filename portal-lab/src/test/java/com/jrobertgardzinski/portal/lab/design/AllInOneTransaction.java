@@ -19,17 +19,17 @@ import com.jrobertgardzinski.security.usecase.account.ContentPurge;
  * <p>Alice's id is read before the account goes, and the rule is stated, not defaulted: an owner's
  * closure keeps nothing, while the default rule for comments is to anonymise the author.
  *
- * <p>A needs every part in one database. Where a part has its own, the estate refuses the first
+ * <p>A needs every part in one database. Where a part has its own, the architecture refuses the first
  * write there while identity's transaction is open, and the whole closure rolls back.
  */
-public final class DesignA implements ContentPurge {
+public final class AllInOneTransaction implements ContentPurge {
 
     public static final String NAME = "A";
 
     private final World world;
     private final BeginAccountDeletion deleteAtOnce;
 
-    public DesignA(World world) {
+    public AllInOneTransaction(World world) {
         this.world = world;
         this.deleteAtOnce = world.identity().beginAccountDeletion(false);
     }

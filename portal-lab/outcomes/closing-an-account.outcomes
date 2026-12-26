@@ -19,10 +19,10 @@
 # NIE DOTYCZY  prawa nie było o co pytać: P2 czyta się tylko, gdy konto zostało.
 # ŁAMIE        pierwszy świadek: ziarno, co zaszło, komórka do powtórzenia
 #              (-Dtest=ClosingAnAccountTest#one_cell -Dlab.cell=...).
-# ODMOWA       projekt otworzył transakcję w drugiej bazie i Estate jej odmówiło:
+# ODMOWA       projekt otworzył transakcję w drugiej bazie i Architecture jej odmówiło:
 #              w tym układzie projektu nie da się wdrożyć.
 #
-# Układy są numerowane w kolejności Estate; komórki o tym samym werdykcie są zwinięte
+# Układy są numerowane w kolejności Architecture; komórki o tym samym werdykcie są zwinięte
 # w jeden wiersz, a świadek pochodzi z pierwszej z nich. Pojedynczy układ ma obok
 # siebie rozkład: każda para klamer to jedna baza i części, które w niej leżą.
 
@@ -114,21 +114,21 @@ B′  CLOCKS_RACE       P3  1–52, oba kontrakty (z 52)                        
 # Koszt w ruchomych częściach produkcji
 
 A, 4 części, 15 układów
-  wiadomości na jedno zamknięcie: 4, gdy konto odchodzi, czas stoi i Estate nie odmawia
+  wiadomości na jedno zamknięcie: 4, gdy konto odchodzi, czas stoi i Architecture nie odmawia
   tematy: comments-events, mail, memes-events
   scenariusze: StartAccountDeletion; w jego transakcji MARK i ERASE w trzech częściach oraz BeginAccountDeletion bez czekania na portal (DeleteAccount, pożegnanie)
-  porty i adaptery: ContentPurge (DesignA), ClosureAnnouncer (tylko pożegnanie)
+  porty i adaptery: ContentPurge (AllInOneTransaction), ClosureAnnouncer (tylko pożegnanie)
   tabele: bez nowych; outbox tożsamości na pożegnanie
   zegary: brak
 B, 5 części, 52 układów
-  wiadomości na jedno zamknięcie: 11–27 (ponowne dostawy), gdy konto odchodzi, czas stoi i Estate nie odmawia
+  wiadomości na jedno zamknięcie: 11–27 (ponowne dostawy), gdy konto odchodzi, czas stoi i Architecture nie odmawia
   tematy: comments-events, content-commands, mail, memes-events, offboarding-events, security-events, usercollections-events
   scenariusze: StartAccountDeletion, BeginAccountDeletion z czekaniem na portal, OpenOffboarding, RecordPurgeConfirmation, trzech uczestników (MARK, ERASE, RESTORE), CompletePurge, CompensatePurge, sweepery SweepOverdueSagas i CompensateOverduePurges
   porty i adaptery: ContentPurge (adapter nad BeginAccountDeletion), ClosureAnnouncer (fakt, pożegnanie, przeprosiny), SagaAnnouncer (6 metod), ClosureConfirmations (memes, comments); klej bez portu: EventsRouter, OffboardingOutcomeListener, czytniki komend u trzech uczestników, potwierdzenie collections w konsumencie
   tabele: sagi usunięcia (tożsamość), sprawy offboardingu, skrzynka tożsamości, outboxy w tożsamości, offboardingu, memes i comments
   zegary: offboarding 120 s × 4 próby i nie ocenia sprawy, której MARK nie wyszedł; tożsamość oddaje konto po 12 min, nie wiedząc o offboardingu; ponowień uczestników (90 s) i alarmu po 30 min laboratorium nie gra
 B′, 5 części, 52 układów
-  wiadomości na jedno zamknięcie: 12–45 (ponowne dostawy), gdy konto odchodzi, czas stoi i Estate nie odmawia
+  wiadomości na jedno zamknięcie: 12–45 (ponowne dostawy), gdy konto odchodzi, czas stoi i Architecture nie odmawia
   tematy: comments-events, content-commands, mail, memes-events, offboarding-events, security-events, usercollections-events
   nowe zdania: ContentHidden (offboarding → tożsamość), AccountGone i AccountStays (tożsamość → offboarding); nie ma ich w ClosureMessages, ClosureAnnouncer ani SagaAnnouncer
   scenariusze: StartAccountDeletion i BeginAccountDeletion jak w B; nowe po stronie offboardingu: otwarcie (bez MARK, gdy los konta znany), zapis potwierdzenia (ostatnie ogłasza ukrycie; spóźnione słyszy los jeszcze raz), decyzja (los → ERASE albo RESTORE); nowe po stronie tożsamości: usuń konto, zachowaj konto (gdy usunięcie odmówi); uczestnicy i przypadki użycia jak w B

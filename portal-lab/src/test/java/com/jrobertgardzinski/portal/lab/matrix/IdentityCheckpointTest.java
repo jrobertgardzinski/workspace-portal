@@ -2,8 +2,8 @@ package com.jrobertgardzinski.portal.lab.matrix;
 
 import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.portal.lab.design.DesignB;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.portal.lab.design.ContentFirstSaga;
 import com.jrobertgardzinski.portal.lab.world.Message;
 import com.jrobertgardzinski.portal.lab.world.Parts;
 import com.jrobertgardzinski.portal.lab.world.Wire;
@@ -41,7 +41,7 @@ class IdentityCheckpointTest {
     static final int SEEDS = 100;
 
     static Stream<Arguments> everyArrangementUnderEveryContract() {
-        int arrangements = (int) Estate.everyArrangement(PARTS).count();
+        int arrangements = (int) Architecture.everyArrangement(PARTS).count();
         return IntStream.rangeClosed(1, arrangements).boxed().flatMap(arrangement ->
                 Stream.of(World.Contract.values()).map(contract -> Arguments.of(arrangement, contract)));
     }
@@ -66,7 +66,7 @@ class IdentityCheckpointTest {
     @Test
     @DisplayName("rule 1: every announcement carries a fact id of its own, so a second closure is not taken for a replay")
     void every_announcement_has_a_new_fact_id() {
-        CheckpointTest.Played run = closed(Estate.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
+        CheckpointTest.Played run = closed(Architecture.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
         World world = run.world();
         // the portal gave up on the first closure (by hand: offboarding's clock is stage 5's), and
         // alice's account was given back; then the deletion begins again
@@ -95,7 +95,7 @@ class IdentityCheckpointTest {
     @Test
     @DisplayName("rule 2: a verdict is acted on once per message id; its second delivery is a duplicate")
     void a_verdict_is_acted_on_once_per_id() {
-        CheckpointTest.Played run = closed(Estate.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
+        CheckpointTest.Played run = closed(Architecture.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
         run.world().wire().broker().deliverAll(0);
         Message.Verdict verdict = thePurgedVerdict(run.world());
 
@@ -110,7 +110,7 @@ class IdentityCheckpointTest {
     @Test
     @DisplayName("rule 3: a verdict without an id is acted on every time it arrives")
     void a_verdict_without_an_id_runs_every_time() {
-        CheckpointTest.Played run = closed(Estate.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
+        CheckpointTest.Played run = closed(Architecture.monolith(), World.Contract.AT_LEAST_ONCE_PER_KEY);
         run.world().wire().broker().deliverAll(0);
         Message.Verdict verdict = thePurgedVerdict(run.world());
         Message.Verdict anonymous = new Message.Verdict(null, verdict.type(), verdict.email(), verdict.sagaId(),
@@ -128,9 +128,9 @@ class IdentityCheckpointTest {
     }
 
     /** The closure begun by the product's scenario, with B in play; nothing delivered yet. */
-    private static CheckpointTest.Played closed(Estate estate, World.Contract contract) {
-        World world = new World(estate, contract).seededAsTheCheckpoint();
-        DesignB design = DesignB.withIdentityInPlay(world);
+    private static CheckpointTest.Played closed(Architecture architecture, World.Contract contract) {
+        World world = new World(architecture, contract).seededAsTheCheckpoint();
+        ContentFirstSaga design = ContentFirstSaga.withIdentityInPlay(world);
         world.aliceClosesHerAccount(ignored -> design.purge());
         return new CheckpointTest.Played(world, design);
     }
@@ -170,7 +170,7 @@ class IdentityCheckpointTest {
         return world.wire().posted().stream().filter(post -> post.message() instanceof Message.Goodbye).count();
     }
 
-    static Estate arrangement(int number) {
-        return Estate.everyArrangement(PARTS).skip(number - 1L).findFirst().orElseThrow();
+    static Architecture arrangement(int number) {
+        return Architecture.everyArrangement(PARTS).skip(number - 1L).findFirst().orElseThrow();
     }
 }

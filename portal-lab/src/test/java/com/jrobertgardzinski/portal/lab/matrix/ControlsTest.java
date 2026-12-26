@@ -1,8 +1,8 @@
 package com.jrobertgardzinski.portal.lab.matrix;
 
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.portal.lab.design.DesignA;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.portal.lab.design.AllInOneTransaction;
 import com.jrobertgardzinski.portal.lab.laws.Law;
 import com.jrobertgardzinski.password.domain.HashedPassword;
 import com.jrobertgardzinski.portal.lab.world.Message;
@@ -47,15 +47,15 @@ class ControlsTest {
         @Test
         @DisplayName("A is refused whenever a content part has a database of its own")
         void apart_from_identity_A_is_refused() {
-            List<Estate> apart = List.of(
-                    Estate.microservices(),
-                    Estate.sharing(Set.of(Parts.IDENTITY, Parts.COMMENTS, Parts.COLLECTIONS)),
-                    Estate.sharing(Set.of(Parts.IDENTITY, Parts.MEMES, Parts.COLLECTIONS)),
-                    Estate.sharing(Set.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS)));
-            for (Estate estate : apart) {
-                Run.Outcome outcome = Run.of(estate, ANY, Run.Fault.NONE, 0, DesignA::new);
-                assertTrue(outcome.refusedByEstate(), estate + ": A was not refused");
-                assertEquals(1, outcome.observed().size(), estate + ": the refusal left something behind");
+            List<Architecture> apart = List.of(
+                    Architecture.microservices(),
+                    Architecture.sharing(Set.of(Parts.IDENTITY, Parts.COMMENTS, Parts.COLLECTIONS)),
+                    Architecture.sharing(Set.of(Parts.IDENTITY, Parts.MEMES, Parts.COLLECTIONS)),
+                    Architecture.sharing(Set.of(Parts.IDENTITY, Parts.MEMES, Parts.COMMENTS)));
+            for (Architecture architecture : apart) {
+                Run.Outcome outcome = Run.of(architecture, ANY, Run.Fault.NONE, 0, AllInOneTransaction::new);
+                assertTrue(outcome.refusedByArchitecture(), architecture + ": A was not refused");
+                assertEquals(1, outcome.observed().size(), architecture + ": the refusal left something behind");
             }
         }
 
@@ -68,7 +68,7 @@ class ControlsTest {
         @Test
         @DisplayName("in the monolith, A with a refusing account leaves identity as it was and sends nothing")
         void a_refused_account_leaves_identity_as_it_was() {
-            Run.Outcome outcome = Run.of(Estate.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, DesignA::new);
+            Run.Outcome outcome = Run.of(Architecture.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, AllInOneTransaction::new);
 
             Snapshot seeded = outcome.observed().getFirst();
             Snapshot last = outcome.observed().getLast();
@@ -87,7 +87,7 @@ class ControlsTest {
         @Test
         @DisplayName("P1: destroying and then shrugging off a refusing account")
         void p1_breaks() {
-            Run.Outcome outcome = Run.of(Estate.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, DestroyingAndShrugging::new);
+            Run.Outcome outcome = Run.of(Architecture.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, DestroyingAndShrugging::new);
 
             assertTrue(outcome.broken().stream().anyMatch(broken -> broken.law() == Law.P1), outcome.broken().toString());
         }
@@ -95,7 +95,7 @@ class ControlsTest {
         @Test
         @DisplayName("P2 alone: hiding, then shrugging off a refusing account — nothing destroyed, nothing back")
         void p2_breaks_alone() {
-            Run.Outcome outcome = Run.of(Estate.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, HidingAndShrugging::new);
+            Run.Outcome outcome = Run.of(Architecture.monolith(), ANY, Run.Fault.ACCOUNT_REFUSES, 0, HidingAndShrugging::new);
 
             assertEquals(List.of(Law.P2), outcome.broken().stream().map(Run.Broken::law).toList());
         }
@@ -103,7 +103,7 @@ class ControlsTest {
         @Test
         @DisplayName("P3 alone: the account goes, and a message later it is back")
         void p3_breaks_alone() {
-            Run.Outcome outcome = Run.of(Estate.monolith(), ANY, Run.Fault.NONE, 0, DeletingAndRestoring::new);
+            Run.Outcome outcome = Run.of(Architecture.monolith(), ANY, Run.Fault.NONE, 0, DeletingAndRestoring::new);
 
             assertEquals(List.of(Law.P3), outcome.broken().stream().map(Run.Broken::law).toList());
         }
@@ -112,7 +112,7 @@ class ControlsTest {
         @DisplayName("a design that does nothing is not a verdict but an empty run")
         void an_empty_run_is_refused() {
             assertThrows(AssertionError.class,
-                    () -> Run.of(Estate.monolith(), ANY, Run.Fault.NONE, 0, world -> closure -> {
+                    () -> Run.of(Architecture.monolith(), ANY, Run.Fault.NONE, 0, world -> closure -> {
                     }));
         }
     }
@@ -139,7 +139,7 @@ class ControlsTest {
             world.collections().destroy(leaver);
             try {
                 deleteAtOnce.execute(closure);
-            } catch (RefusingAccounts.AccountRefused shrugged) {
+            } catch (RefusingAccounts.AccountDeletionRefused shrugged) {
                 // the control: nothing is given back
             }
         }
@@ -184,7 +184,7 @@ class ControlsTest {
             world.collections().hide(leaver);
             try {
                 deleteAtOnce.execute(closure);
-            } catch (RefusingAccounts.AccountRefused shrugged) {
+            } catch (RefusingAccounts.AccountDeletionRefused shrugged) {
                 return;
             }
             world.memes().destroy(leaver);

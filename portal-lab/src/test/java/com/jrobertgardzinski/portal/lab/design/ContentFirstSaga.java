@@ -47,11 +47,11 @@ import java.util.function.UnaryOperator;
  * {@code AccountDeletionOrchestrator}, package-private in security-infrastructure, so the lab's is
  * the same few lines over {@code BeginAccountDeletion} with the portal awaited; the verdict comes
  * back through {@link IdentityGlue}. Or identity is played by hand, as portal-specs'
- * {@code ClosureEstate} plays it (stage 2's checkpoint): the caller announces the fact
+ * {@code ClosureArchitecture} plays it (stage 2's checkpoint): the caller announces the fact
  * ({@link #identityClosesTheAccountOf}) and reads the verdicts identity was given
  * ({@link #verdicts()}).
  */
-public final class DesignB {
+public final class ContentFirstSaga {
 
     public static final String NAME = "B";
 
@@ -67,14 +67,14 @@ public final class DesignB {
     private final List<Object> identityAnswered = new ArrayList<>();
     private final InMemoryInbox inbox;
 
-    private DesignB(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn,
+    private ContentFirstSaga(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn,
                     boolean identityInPlay, boolean asksWhetherTheMarkLeft) {
         this.world = world;
         Wire wire = world.wire();
 
         // ---- offboarding: its scenarios, each in a transaction of its database, saying what they
         // say through the port into an outbox in that same database
-        FakeTransactions database = world.estate().database(Parts.OFFBOARDING);
+        FakeTransactions database = world.architecture().database(Parts.OFFBOARDING);
         this.sagas = new FakeSagaStore(database);
         InMemoryOutbox<Wire.Post> outbox = new InMemoryOutbox<>(database, wire.topics());
         SagaAnnouncer announcer = new SagaAnnouncerOnRecords(outbox::append,
@@ -83,12 +83,12 @@ public final class DesignB {
         OffboardingGlue glue = new OffboardingGlue(
                 new OpenOffboarding(new BeginOffboarding(sagas, participants), announcer, world.clock()),
                 new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, world.clock()),
-                world.estate().runner(Parts.OFFBOARDING));
+                world.architecture().runner(Parts.OFFBOARDING));
         // and its sweeper, on the schedule: a case unanswered for 120 s is re-commanded, three
         // times, then given up — unless its MARK has not left yet
         SweepOverdueSagas sweeper = new SweepOverdueSagas(
                 new SweepOverdue(sagas, SweepOverdue.DEFAULT_PURGE_TIMEOUT), announcer, world.clock());
-        world.everyTick(() -> world.estate().runner(Parts.OFFBOARDING).run(sweeper, new SweepOverdueSagas.Input()));
+        world.everyTick(() -> world.architecture().runner(Parts.OFFBOARDING).run(sweeper, new SweepOverdueSagas.Input()));
         wire.consume(Parts.OFFBOARDING, Wire.SECURITY_EVENTS, post -> glue.handle(OffboardingGlue.SECURITY,
                 post.message() instanceof Message.AccountDeletionRequested fact ? factOnTheWayIn.apply(fact) : post.message()));
         // which arrival is whose is the topic's to say, as SagaTopics#senderOf says it
@@ -122,16 +122,16 @@ public final class DesignB {
     }
 
     /** The same, for a test that wants to look at the design afterwards. */
-    public static DesignB withIdentityInPlay(World world) {
-        return new DesignB(world, UnaryOperator.identity(), true, true);
+    public static ContentFirstSaga withIdentityInPlay(World world) {
+        return new ContentFirstSaga(world, UnaryOperator.identity(), true, true);
     }
 
     /**
      * A control: B whose announcer answers no when the sweeper asks whether a case's MARK is still
      * unsent, as {@code RenderingAnnouncer} does — the sweeper then judges a case nobody was told of.
      */
-    public static DesignB notAskingWhetherTheMarkLeft(World world) {
-        return new DesignB(world, UnaryOperator.identity(), true, false);
+    public static ContentFirstSaga notAskingWhetherTheMarkLeft(World world) {
+        return new ContentFirstSaga(world, UnaryOperator.identity(), true, false);
     }
 
     /**
@@ -143,16 +143,16 @@ public final class DesignB {
     }
 
     /** Stage 2: offboarding and the participants; the caller plays identity. */
-    public static DesignB withIdentityPlayedByHand(World world) {
-        return new DesignB(world, UnaryOperator.identity(), false, true);
+    public static ContentFirstSaga withIdentityPlayedByHand(World world) {
+        return new ContentFirstSaga(world, UnaryOperator.identity(), false, true);
     }
 
     /**
      * The same, with the fact changed on its way into offboarding's glue — a broken mapping, for
      * the case that shows the checkpoint can go red.
      */
-    public static DesignB withIdentityPlayedByHand(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
-        return new DesignB(world, factOnTheWayIn, false, true);
+    public static ContentFirstSaga withIdentityPlayedByHand(World world, UnaryOperator<Message.AccountDeletionRequested> factOnTheWayIn) {
+        return new ContentFirstSaga(world, factOnTheWayIn, false, true);
     }
 
     /**

@@ -40,14 +40,14 @@ Kod: [`laws/Law.java`](src/test/java/com/jrobertgardzinski/portal/lab/laws/Law.j
 
 ## Trzy projekty
 
-- **A — wszystko naraz** ([`DesignA`](src/test/java/com/jrobertgardzinski/portal/lab/design/DesignA.java)):
-  całe zamknięcie w jednej transakcji tożsamości. `Estate` nie udaje transakcji rozproszonych,
+- **A — wszystko naraz** ([`AllInOneTransaction`](src/test/java/com/jrobertgardzinski/portal/lab/design/AllInOneTransaction.java)):
+  całe zamknięcie w jednej transakcji tożsamości. `Architecture` nie udaje transakcji rozproszonych,
   tylko odmawia, więc w każdym układzie z więcej niż jedną bazą A dostaje ODMOWĘ.
-- **B — dzisiejsza saga** ([`DesignB`](src/test/java/com/jrobertgardzinski/portal/lab/design/DesignB.java)):
+- **B — dzisiejsza saga** ([`ContentFirstSaga`](src/test/java/com/jrobertgardzinski/portal/lab/design/ContentFirstSaga.java)):
   offboarding każe ukryć (MARK), a po potwierdzeniach zniszczyć (ERASE). Tożsamość usuwa konto,
   gdy portal powie, że skończył. Kleje offboardingu i tożsamości są porównane z produkcyjnym
   `EventsRouter` w `portal-specs` (`LabGlueAgreesWithTheRouterTest`).
-- **B′ — saga w kolejności obietnicy** ([`DesignBPrime`](src/test/java/com/jrobertgardzinski/portal/lab/design/DesignBPrime.java)):
+- **B′ — saga w kolejności obietnicy** ([`AccountFirstSaga`](src/test/java/com/jrobertgardzinski/portal/lab/design/AccountFirstSaga.java)):
   najpierw wszystko ukryj, potem usuń konto, dopiero wtedy zniszcz treść. Gdy konto odmówi,
   przywróć. Dochodzą dwie reguły:
   - kto ukryje po fakcie, słyszy los sprawy jeszcze raz;
@@ -108,19 +108,19 @@ Kod leży w `src/test/java/com/jrobertgardzinski/portal/lab/`. Kolejność, w kt
 najprzyjemniej:
 
 1. `laws/Law.java` — trzy prawa, każde to funkcja dwóch zdjęć świata.
-2. `world/World.java` — świat: alice i bob z tła specyfikacji, części na `Estate`, zegar,
+2. `world/World.java` — świat: alice i bob z tła specyfikacji, części na `Architecture`, zegar,
    kaskada usunięcia mema.
 3. `world/Wire.java` — drut między częściami: tematy, grupy konsumentów, wstrzymane posty
    („niewysłane”), części, które nie działają, tyknięcia.
 4. `matrix/Run.java` — jeden przebieg od zasiewu do ciszy, z prawami czytanymi po drodze.
-5. `design/DesignA.java`, `DesignB.java`, `DesignBPrime.java` — trzy odpowiedzi. B′ czyta się
+5. `design/AllInOneTransaction.java`, `ContentFirstSaga.java`, `AccountFirstSaga.java` — trzy odpowiedzi. B′ czyta się
    najlepiej od klas wewnętrznych `Open`, `Record`, `Decide` i `Sweep`.
 6. `matrix/ClosingAnAccountTest.java` — macierz i plik wyników.
 
 Testy, które pilnują, żeby zielone nie było puste:
 
 - `ControlsTest` — dla każdego prawa projekt, który je łamie, i dowód, że świat nie przecieka.
-- `DesignBPrimeTest` — B′ naprawdę usuwa, naprawdę przywraca, a bez każdej z dwóch reguł łamie
+- `AccountFirstSagaTest` — B′ naprawdę usuwa, naprawdę przywraca, a bez każdej z dwóch reguł łamie
   P2.
 - `TimeTest`:
   - oba scenariusze „given up on” ze specyfikacji;

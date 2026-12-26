@@ -8,8 +8,8 @@ import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.orchestration.test.AnyBroker.Delivery;
 import com.jrobertgardzinski.orchestration.test.AnyBroker.Message;
 import com.jrobertgardzinski.orchestration.test.AnyBroker.Order;
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.orchestration.test.Estate.DistributedTransaction;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.orchestration.test.Architecture.DistributedTransaction;
 import com.jrobertgardzinski.portal.world.ContentIds;
 import com.jrobertgardzinski.portal.world.Identities;
 import org.junit.jupiter.api.DisplayName;
@@ -26,12 +26,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.COLLECTIONS;
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.COMMENTS;
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.CONTENT_COMMANDS;
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.FAVOURITES;
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.MEMES;
-import static com.jrobertgardzinski.portal.closure.ClosureEstate.PARTS;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.COLLECTIONS;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.COMMENTS;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.CONTENT_COMMANDS;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.FAVOURITES;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.MEMES;
+import static com.jrobertgardzinski.portal.closure.ClosureArchitecture.PARTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The question it answers is the one to settle BEFORE the application layer is written: does
  * the saga as it stands depend on being a monolith, or on being services, or on a broker better
  * than the weakest one anybody would choose? So it runs the real router and the real three
- * participants ({@link ClosureEstate}) under every grouping of {@code offboarding}, {@code memes},
+ * participants ({@link ClosureArchitecture}) under every grouping of {@code offboarding}, {@code memes},
  * {@code comments} and {@code collections} into services — the monolith, one service each, and the
  * thirteen in between — and lets a seeded adversary deliver, duplicate and reorder everything the
  * contract allows, a hundred seeds per arrangement and contract.
@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>identity heard {@code PORTAL_CONTENT_PURGED} at least once and {@code PORTAL_PURGE_FAILED}
  *       never;</li>
  *   <li>no message was given up on, and no consumer threw — above all no
- *       {@link DistributedTransaction}, which is the estate refusing work one transaction would
+ *       {@link DistributedTransaction}, which is the architecture refusing work one transaction would
  *       have had to take back in two databases.</li>
  * </ul>
  *
@@ -65,7 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * three replays exactly that run.
  *
  * <p>{@link #one_transaction_over_every_part()} is the control. A green matrix proves nothing about
- * a simulation that could not have gone red, so the same estates are shown refusing what they
+ * a simulation that could not have gone red, so the same architectures are shown refusing what they
  * should refuse.
  */
 class ClosureUnderEveryArrangementTest {
@@ -101,7 +101,7 @@ class ClosureUnderEveryArrangementTest {
     }
 
     static Stream<Arguments> everyArrangementUnderEveryContract() {
-        return Estate.everyArrangement(PARTS).map(Estate::toString).flatMap(arrangement ->
+        return Architecture.everyArrangement(PARTS).map(Architecture::toString).flatMap(arrangement ->
                 Stream.of(Contract.values()).map(contract -> Arguments.of(arrangement, contract)));
     }
 
@@ -112,7 +112,7 @@ class ClosureUnderEveryArrangementTest {
         List<String> broken = new ArrayList<>();
         boolean someRunMarkedAfterErasure = false;
         for (long seed = 0; seed < SEEDS; seed++) {
-            ClosureEstate world;
+            ClosureArchitecture world;
             try {
                 world = run(arrangement, contract, seed);
             } catch (RuntimeException aborted) {
@@ -142,9 +142,9 @@ class ClosureUnderEveryArrangementTest {
      */
     static final class ErasedInOneTransaction extends AllOrNothing<UserId, Void> {
 
-        private final ClosureEstate world;
+        private final ClosureArchitecture world;
 
-        ErasedInOneTransaction(ClosureEstate world) {
+        ErasedInOneTransaction(ClosureArchitecture world) {
             this.world = world;
         }
 
@@ -162,22 +162,22 @@ class ClosureUnderEveryArrangementTest {
     void one_transaction_over_every_part() {
         List<String> every = new ArrayList<>();
         List<String> holds = new ArrayList<>();
-        Estate.everyArrangement(PARTS).forEach(estate -> {
-            every.add(estate.toString());
-            ClosureEstate world = new ClosureEstate(estate, Delivery.AT_LEAST_ONCE, Order.PER_KEY);
+        Architecture.everyArrangement(PARTS).forEach(architecture -> {
+            every.add(architecture.toString());
+            ClosureArchitecture world = new ClosureArchitecture(architecture, Delivery.AT_LEAST_ONCE, Order.PER_KEY);
             seed(world);
             try {
-                estate.runner(MEMES).run(new ErasedInOneTransaction(world), LEAVER);
-                holds.add(estate.toString());
+                architecture.runner(MEMES).run(new ErasedInOneTransaction(world), LEAVER);
+                holds.add(architecture.toString());
                 assertTrue(world.memes.activeOf(LEAVER).isEmpty() && world.comments.activeOf(LEAVER).isEmpty()
-                        && world.collections.activeOf(LEAVER).isEmpty(), estate + ": it committed and left the leaver's content");
+                        && world.collections.activeOf(LEAVER).isEmpty(), architecture + ": it committed and left the leaver's content");
             } catch (DistributedTransaction refused) {
                 // refused, and the part that wrote first took its writes back: nothing is half-done
-                assertEquals(2, world.memes.activeOf(LEAVER).size(), estate + ": " + refused.getMessage());
-                assertEquals(2, world.comments.activeOf(LEAVER).size(), estate + ": " + refused.getMessage());
-                assertEquals(1, world.collections.activeOf(LEAVER).size(), estate + ": " + refused.getMessage());
+                assertEquals(2, world.memes.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
+                assertEquals(2, world.comments.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
+                assertEquals(1, world.collections.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
                 assertTrue(world.memes.pendingOf(LEAVER).isEmpty() && world.comments.pendingOf(LEAVER).isEmpty()
-                        && world.collections.pendingOf(LEAVER).isEmpty(), estate + ": a refused transaction left a mark");
+                        && world.collections.pendingOf(LEAVER).isEmpty(), architecture + ": a refused transaction left a mark");
             }
         });
 
@@ -190,8 +190,8 @@ class ClosureUnderEveryArrangementTest {
      * One run, from the seeded portal to a broker with nothing left to deliver. A broken promise
      * of {@link #the_promise_holds} prints the three arguments that repeat it.
      */
-    static ClosureEstate run(String arrangement, Contract contract, long seed) {
-        ClosureEstate world = new ClosureEstate(arrangement(arrangement), contract.delivery, contract.order);
+    static ClosureArchitecture run(String arrangement, Contract contract, long seed) {
+        ClosureArchitecture world = new ClosureArchitecture(arrangement(arrangement), contract.delivery, contract.order);
         seed(world);
         world.identityClosesTheAccountOf(LEAVER_EMAIL, LEAVER);
         world.broker().deliverAll(seed);
@@ -204,7 +204,7 @@ class ClosureUnderEveryArrangementTest {
      * closure erases and the cascade of that meme drops, in whichever order the broker likes — and
      * one under the bystander's, which only the closure can reach.
      */
-    private static void seed(ClosureEstate world) {
+    private static void seed(ClosureArchitecture world) {
         world.memes.posted(LEAVERS_MEME, LEAVER);
         world.memes.posted(LEAVERS_OTHER_MEME, LEAVER);
         world.memes.posted(BYSTANDERS_MEME, BYSTANDER);
@@ -221,7 +221,7 @@ class ClosureUnderEveryArrangementTest {
     }
 
     /** Every promise this run broke, in words; empty when it kept them all. */
-    private static List<String> brokenPromises(ClosureEstate world) {
+    private static List<String> brokenPromises(ClosureArchitecture world) {
         List<String> broken = new ArrayList<>();
 
         // the leaver's content is gone: held neither visibly nor hidden, in any part
@@ -290,7 +290,7 @@ class ClosureUnderEveryArrangementTest {
     }
 
     /** Whether some part was told to mark the leaver's content after it had been told to erase it. */
-    private static boolean markedAfterErasure(ClosureEstate world) {
+    private static boolean markedAfterErasure(ClosureArchitecture world) {
         return Stream.of(MEMES, COMMENTS, COLLECTIONS).anyMatch(part -> {
             List<String> heard = world.typesDeliveredTo(part, CONTENT_COMMANDS);
             int erased = heard.indexOf(ClosureMessages.ERASE_USER_CONTENT);
@@ -298,9 +298,9 @@ class ClosureUnderEveryArrangementTest {
         });
     }
 
-    private static Estate arrangement(String name) {
-        return Estate.everyArrangement(PARTS)
-                .filter(estate -> estate.toString().equals(name))
+    private static Architecture arrangement(String name) {
+        return Architecture.everyArrangement(PARTS)
+                .filter(architecture -> architecture.toString().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no arrangement of " + List.of(PARTS) + " is " + name));
     }

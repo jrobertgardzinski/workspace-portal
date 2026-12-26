@@ -85,7 +85,7 @@ what happens after a failure are decided by the scenarios; infrastructure picks 
 topics and the relay. Until that day the delivery promise was a hand-made outbox in `KafkaLoop` —
 send after the commit, mark the saga `outcome_announced` once the broker had the outcome, charge a
 retry once its re-command landed, and let the sweeper re-send whatever never got the mark — and the
-estate's simulation (portal-specs `ClosureEstate`), which runs everything below infrastructure, had
+estate's simulation (portal-specs `ClosureArchitecture`), which runs everything below infrastructure, had
 to copy it by hand. It now runs the same port over the test kit's `InMemoryOutbox`.
 
 Idempotence is the law (workspace ADR 0006, enforced by the generic `IdempotentCommandsTest`):

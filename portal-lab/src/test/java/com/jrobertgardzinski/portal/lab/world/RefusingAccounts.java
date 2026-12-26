@@ -51,14 +51,14 @@ public final class RefusingAccounts implements UserRepository {
     public void deleteByEmail(Email email) {
         if (refusing) {
             refusals++;
-            throw new AccountRefused(email);
+            throw new AccountDeletionRefused(email);
         }
         rows.deleteByEmail(email);
     }
 
     /** The failure an account that refuses to go raises, so a run can tell it from any other. */
-    public static final class AccountRefused extends IllegalStateException {
-        AccountRefused(Email email) {
+    public static final class AccountDeletionRefused extends IllegalStateException {
+        AccountDeletionRefused(Email email) {
             super("the account of " + email.value() + " refuses to be deleted");
         }
     }

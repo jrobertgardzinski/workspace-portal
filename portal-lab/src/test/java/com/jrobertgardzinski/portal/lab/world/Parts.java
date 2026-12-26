@@ -2,7 +2,7 @@ package com.jrobertgardzinski.portal.lab.world;
 
 /**
  * The parts of the portal an arrangement places in databases: one per bounded context the closure
- * of an account touches. {@code Estate.everyArrangement} takes these names; a part's rows live in
+ * of an account touches. {@code Architecture.everyArrangement} takes these names; a part's rows live in
  * the database its arrangement gives it.
  */
 public final class Parts {

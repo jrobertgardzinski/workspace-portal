@@ -96,7 +96,7 @@ public final class ClosureInOneProcess {
     /**
      * The lanes whose consumer does its work inside a transaction that could fail — the only
      * records a runner may sensibly stage a rollback for — and, since every such consumer in the
-     * estate writes its records to an OUTBOX TABLE inside that transaction, the only records a
+     * architecture writes its records to an OUTBOX TABLE inside that transaction, the only records a
      * death after the commit can strand for the relay.
      *
      * <p>Four of the six consumers: the two participants that owe the orchestrator a confirmation

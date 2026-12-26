@@ -11,11 +11,11 @@ import java.util.Map;
  * Memes' index of what has been posted, in a table of memes' database. No test-jar publishes one
  * (the other runners use a mock), and a mock would keep its writes through a rollback.
  */
-final class TableContentIndex implements MemeContentIndex {
+public final class TableContentIndex implements MemeContentIndex {
 
     private final InMemoryTable<String, String> memeByContent;
 
-    TableContentIndex(FakeTransactions database) {
+    public TableContentIndex(FakeTransactions database) {
         this.memeByContent = new InMemoryTable<>(database);
     }
 

@@ -4,8 +4,8 @@ import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.AnyBroker;
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.portal.lab.design.DesignB;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.portal.lab.design.ContentFirstSaga;
 import com.jrobertgardzinski.portal.lab.world.CollectionsPart;
 import com.jrobertgardzinski.portal.lab.world.Message;
 import com.jrobertgardzinski.portal.lab.world.Parts;
@@ -47,7 +47,7 @@ class CheckpointTest {
     static final int SEEDS = 100;
 
     static Stream<Arguments> everyArrangementUnderEveryContract() {
-        int arrangements = (int) Estate.everyArrangement(PARTS).count();
+        int arrangements = (int) Architecture.everyArrangement(PARTS).count();
         return IntStream.rangeClosed(1, arrangements).boxed().flatMap(arrangement ->
                 Stream.of(World.Contract.values()).map(contract -> Arguments.of(arrangement, contract)));
     }
@@ -59,7 +59,7 @@ class CheckpointTest {
         List<String> broken = new ArrayList<>();
         boolean someRunMarkedAfterErasure = false;
         for (long seed = 0; seed < SEEDS; seed++) {
-            Played run = run(arrangement, contract, seed, DesignB::withIdentityPlayedByHand);
+            Played run = run(arrangement, contract, seed, ContentFirstSaga::withIdentityPlayedByHand);
             List<String> promises = brokenPromises(run);
             if (!promises.isEmpty()) {
                 broken.add(replay(arrangement, contract, seed) + ": " + String.join("; ", promises));
@@ -81,7 +81,7 @@ class CheckpointTest {
     @DisplayName("the red case: a fresh fact id on every delivery breaks the promise")
     void a_broken_mapping_goes_red() {
         int[] deliveries = {0};
-        Function<World, DesignB> broken = world -> DesignB.withIdentityPlayedByHand(world, fact -> {
+        Function<World, ContentFirstSaga> broken = world -> ContentFirstSaga.withIdentityPlayedByHand(world, fact -> {
             deliveries[0]++;
             return new Message.AccountDeletionRequested(
                     UUID.nameUUIDFromBytes(("delivery " + deliveries[0]).getBytes(StandardCharsets.UTF_8)).toString(),
@@ -106,12 +106,12 @@ class CheckpointTest {
         assertFalse(world.collections().rows().list(world.bob(), CollectionsPart.LIST).isEmpty());
     }
 
-    record Played(World world, DesignB design) {
+    record Played(World world, ContentFirstSaga design) {
     }
 
-    static Played run(int arrangement, World.Contract contract, long seed, Function<World, DesignB> wiring) {
+    static Played run(int arrangement, World.Contract contract, long seed, Function<World, ContentFirstSaga> wiring) {
         World world = new World(arrangement(arrangement), contract).seededAsTheCheckpoint();
-        DesignB design = wiring.apply(world);
+        ContentFirstSaga design = wiring.apply(world);
         design.identityClosesTheAccountOf(World.ALICE, world.alice());
         world.wire().broker().deliverAll(seed);
         return new Played(world, design);
@@ -194,7 +194,7 @@ class CheckpointTest {
 
     /** Whether some part was told to mark the leaver's content after it had been told to erase it. */
     static boolean markedAfterErasure(World world) {
-        return DesignB.PARTICIPANTS.stream().anyMatch(part -> {
+        return ContentFirstSaga.PARTICIPANTS.stream().anyMatch(part -> {
             List<String> heard = world.wire().deliveredTo(part, Wire.CONTENT_COMMANDS).stream()
                     .filter(Message.Command.class::isInstance)
                     .map(message -> ((Message.Command) message).type())
@@ -204,8 +204,8 @@ class CheckpointTest {
         });
     }
 
-    static Estate arrangement(int number) {
-        return Estate.everyArrangement(PARTS).skip(number - 1L).findFirst().orElseThrow();
+    static Architecture arrangement(int number) {
+        return Architecture.everyArrangement(PARTS).skip(number - 1L).findFirst().orElseThrow();
     }
 
     private static String replay(int arrangement, World.Contract contract, long seed) {

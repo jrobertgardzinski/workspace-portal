@@ -1,8 +1,8 @@
 package com.jrobertgardzinski.portal.lab.matrix;
 
-import com.jrobertgardzinski.orchestration.test.Estate;
-import com.jrobertgardzinski.portal.lab.design.DesignB;
-import com.jrobertgardzinski.portal.lab.design.DesignBPrime;
+import com.jrobertgardzinski.orchestration.test.Architecture;
+import com.jrobertgardzinski.portal.lab.design.ContentFirstSaga;
+import com.jrobertgardzinski.portal.lab.design.AccountFirstSaga;
 import com.jrobertgardzinski.portal.lab.laws.Law;
 import com.jrobertgardzinski.portal.lab.world.Snapshot;
 import com.jrobertgardzinski.portal.lab.world.World;
@@ -31,8 +31,8 @@ class TimeTest {
     @Test
     @DisplayName("the sweeper does not give up on a case whose MARK has not left; without the question, it does")
     void the_sweeper_asks_whether_the_mark_left() {
-        assertEquals(0, givenUpBeforeTheMarkLeft(DesignB::withIdentityInPlay), "B gave up on a case nobody was told of");
-        assertTrue(givenUpBeforeTheMarkLeft(DesignB::notAskingWhetherTheMarkLeft) > 0,
+        assertEquals(0, givenUpBeforeTheMarkLeft(ContentFirstSaga::withIdentityInPlay), "B gave up on a case nobody was told of");
+        assertTrue(givenUpBeforeTheMarkLeft(ContentFirstSaga::notAskingWhetherTheMarkLeft) > 0,
                 "the control never gave up on an untold case: the question was never needed");
     }
 
@@ -41,7 +41,7 @@ class TimeTest {
     void given_up_while_hiding() {
         List<String> wrong = new ArrayList<>();
         int givenUp = 0;
-        for (Run.Outcome outcome : runs(Run.Fault.A_PART_IS_SILENT, DesignBPrime::closing)) {
+        for (Run.Outcome outcome : runs(Run.Fault.A_PART_IS_SILENT, AccountFirstSaga::closing)) {
             Snapshot last = outcome.observed().getLast();
             boolean hid = outcome.observed().stream().anyMatch(s -> s.memesHidden() > 0 && s.commentsHidden() > 0);
             boolean silentHid = outcome.observed().stream().anyMatch(s -> s.referencesHidden() > 0);
@@ -62,7 +62,7 @@ class TimeTest {
     @DisplayName("alice takes down a meme the closure hid: she is told there is no such meme, and it comes back")
     void a_takedown_of_a_hidden_meme() {
         int tried = 0;
-        for (Run.Outcome outcome : runs(Run.Fault.A_PART_IS_SILENT, DesignBPrime::closing)) {
+        for (Run.Outcome outcome : runs(Run.Fault.A_PART_IS_SILENT, AccountFirstSaga::closing)) {
             if (outcome.aliceWasTold() == null) {
                 continue;
             }
@@ -79,13 +79,13 @@ class TimeTest {
     @Test
     @DisplayName("the clocks race: identity gives the account back, and B then erases the content; B′ brings it back")
     void the_clocks_race() {
-        long erasedAfterTheAccountCameBack = runs(Run.Fault.CLOCKS_RACE, DesignB::closing).stream()
+        long erasedAfterTheAccountCameBack = runs(Run.Fault.CLOCKS_RACE, ContentFirstSaga::closing).stream()
                 .map(outcome -> outcome.observed().getLast())
                 .filter(last -> last.accountExists() && !last.accountLocked() && last.memesHeld() == 0)
                 .count();
         assertTrue(erasedAfterTheAccountCameBack > 0, "the race never cost B the content");
 
-        List<String> broken = runs(Run.Fault.CLOCKS_RACE, DesignBPrime::closing).stream()
+        List<String> broken = runs(Run.Fault.CLOCKS_RACE, AccountFirstSaga::closing).stream()
                 .flatMap(outcome -> outcome.broken().stream())
                 .filter(law -> law.law() == Law.P2)
                 .map(Run.Broken::sentence)
@@ -94,12 +94,12 @@ class TimeTest {
     }
 
     /** MARK_UNSENT runs in which a case was given up on before minute 11, when its MARK left. */
-    private static long givenUpBeforeTheMarkLeft(Function<World, DesignB> wiring) {
+    private static long givenUpBeforeTheMarkLeft(Function<World, ContentFirstSaga> wiring) {
         long count = 0;
         for (World.Contract contract : World.Contract.values()) {
             for (long seed = 0; seed < SEEDS; seed++) {
-                DesignB[] design = {null};
-                Run.of(Estate.microservices(), contract, Run.Fault.MARK_UNSENT, seed, world -> {
+                ContentFirstSaga[] design = {null};
+                Run.of(Architecture.microservices(), contract, Run.Fault.MARK_UNSENT, seed, world -> {
                     design[0] = wiring.apply(world);
                     return design[0].purge();
                 });
@@ -115,7 +115,7 @@ class TimeTest {
         List<Run.Outcome> outcomes = new ArrayList<>();
         for (World.Contract contract : World.Contract.values()) {
             for (long seed = 0; seed < SEEDS; seed++) {
-                outcomes.add(Run.of(Estate.microservices(), contract, fault, seed, design));
+                outcomes.add(Run.of(Architecture.microservices(), contract, fault, seed, design));
             }
         }
         return outcomes;
