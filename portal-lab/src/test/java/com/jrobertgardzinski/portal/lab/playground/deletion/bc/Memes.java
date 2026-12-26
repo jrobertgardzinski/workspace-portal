@@ -10,8 +10,6 @@ import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
-import com.jrobertgardzinski.portal.lab.world.TableContentIndex;
-import com.jrobertgardzinski.portal.lab.world.TableTags;
 import com.jrobertgardzinski.purge.PurgeRule;
 
 import java.time.Clock;

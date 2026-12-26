@@ -9,24 +9,12 @@
     <version>1.0.0-SNAPSHOT</version>
 
     <!--
-      The laboratory of architectures (../PLAN-LABORATORIUM.md): every bounded context up to and
-      including its orchestration layer, on in-memory fakes, so that the designs of a process that
-      crosses contexts can be compared in every arrangement of databases BEFORE an architecture is
-      chosen.
+      A playground that ships nothing: the portal's real use cases on in-memory fakes, put together
+      as a monolith and as microservices, to see what a failure leaves behind.
 
-      THIS MODULE SHIPS NOTHING. A design here is an implementation of a port the product already
-      has (for closing an account: security's ContentPurge); a promise is a law taken from a Rule
-      of ../specs-2, checked in every arrangement Architecture can produce; the product is a versioned
-      file of outcomes (outcomes/).
-
-      The boundary is the point: nothing at or above *-application, no framework, no JSON, no
-      driver, no broker client. The Enforcer rule below lists what is banned, read from the
-      dependency tree rather than from a name pattern: the shared infrastructure-* libraries keep
-      their frameworks in provided scope, which is not transitive, so only their own names stop
-      them.
-
-      No parent: workspace-portal is a pure aggregator, so the versions below are this module's own
-      (the same ones account-closure-2 pins).
+      Nothing at or above *-application, no framework, no JSON, no driver, no broker client: the
+      Enforcer rule below checks it. No parent: workspace-portal is a pure aggregator, so the
+      versions below are this module's own.
     -->
 
     <properties>
@@ -53,25 +41,11 @@
     </dependencyManagement>
 
     <dependencies>
-        <!-- identity: the scenario that starts a closure, the use cases under it, and the fakes of
-             every repository they write -->
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>security-orchestration</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
+        <!-- accounts: the use cases, and the fakes of every repository they write -->
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>security-usecase</artifactId>
             <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>security-usecase</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -85,13 +59,6 @@
             <artifactId>security-domain</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <type>test-jar</type>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <!-- AccountDeletionConfig: whether identity waits for the portal or deletes at once -->
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>security-config</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -180,44 +147,10 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- the participants: each part's side of the closure saga and of a meme's cascade, below
-             application, where they take their commands as records -->
+        <!-- what each part does when a meme goes, and the author's deletion of one comment -->
         <dependency>
-            <!-- the author's takedown, which a closure can meet half-way (stage 5) -->
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>memes-orchestration</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <!-- the author's deletion of one comment, for the playground -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>comments-orchestration</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <!-- the clock every time-dependent scenario takes, moved by the run's ticks (stage 5) -->
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>adjustable-clock</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>memes_account-closure</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>comments_account-closure</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>collections_account-closure</artifactId>
             <version>1.0.0-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
@@ -234,22 +167,7 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- offboarding, the coordinator of today's saga (design B), up to its scenarios -->
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-orchestration</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.jrobertgardzinski</groupId>
-            <artifactId>offboarding-domain</artifactId>
-            <version>1.0.0-SNAPSHOT</version>
-            <type>test-jar</type>
-            <scope>test</scope>
-        </dependency>
-
-        <!-- the kernel and its simulation kit: Architecture, the fakes' tables, the outbox -->
+        <!-- the kernel and its simulation kit: the fakes' tables, the broker, the outbox -->
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>orchestration</artifactId>
@@ -303,27 +221,12 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- the glue goes out as a test-jar: portal-specs, which may speak JSON, hands the
-                     production router and this glue the same arrivals and compares what each made
-                     of them (plan §6, stage 2) -->
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-                <version>3.4.1</version>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>test-jar</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <version>${enforcer-plugin.version}</version>
                 <executions>
                     <execution>
-                        <id>the-lab-stops-at-orchestration</id>
+                        <id>the-playground-stops-at-orchestration</id>
                         <goals><goal>enforce</goal></goals>
                         <configuration>
                             <rules>
@@ -347,7 +250,7 @@
                                         <exclude>com.jrobertgardzinski:infrastructure-*</exclude>
                                         <exclude>com.jrobertgardzinski:transactional-outbox</exclude>
                                     </excludes>
-                                    <message>The lab stops at orchestration: nothing above it, no framework, no JSON, no driver.</message>
+                                    <message>The playground stops at orchestration: nothing above it, no framework, no JSON, no driver.</message>
                                 </bannedDependencies>
                             </rules>
                         </configuration>
