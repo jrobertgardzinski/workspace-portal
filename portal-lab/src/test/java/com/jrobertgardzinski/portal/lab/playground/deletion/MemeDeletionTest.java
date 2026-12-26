@@ -84,8 +84,15 @@ class MemeDeletionTest {
     @Test
     void successful_meme_deletion() {
         portal.memes.deleteMeme(meme, anna);
-        portal.deliverEvents();
 
+        assertEquals(switch (architecture) {
+            // everything went before Anna got her answer
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES -> NOTHING;
+            // only the meme went: the others have not heard of it yet
+            case MICROSERVICES_WITH_SAGA -> Set.of(BOBS_COMMENT, SAVED_MEME, SAVED_COMMENT);
+        }, whatIsLeft());
+
+        portal.deliverEvents();
         assertEquals(NOTHING, whatIsLeft());
     }
     // end::successful[]
