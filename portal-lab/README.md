@@ -15,12 +15,13 @@ Pakiet `bc` to po jednej klasie na kontekst.
 
 ## Uruchamianie
 
-Z katalogu `portal`:
+Z katalogu `portal-lab`:
 
 ```bash
-./mvnw -o -pl portal-lab -am test -Dtest='*DeletionTest' -Dsurefire.failIfNoSpecifiedTests=false
-./mvnw -pl portal-lab asciidoctor:process-asciidoc   # docs/*.adoc -> target/docs/*.html
+../mvnw clean install   # testy, a po nich docs/*.adoc -> target/docs/*.html
 ```
+
+Gdy zmieniło się coś w innych modułach, z katalogu `portal`: `./mvnw clean install -pl portal-lab -am`.
 
 ## Czego tu nie ma
 

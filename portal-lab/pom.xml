@@ -258,11 +258,18 @@
                 </executions>
             </plugin>
             <plugin>
-                <!-- docs/*.adoc quote the tests by tag. Run by hand, bound to no phase:
-                     ./mvnw -pl portal-lab asciidoctor:process-asciidoc -->
+                <!-- docs/*.adoc quote the tests by tag; rendered into target/docs once the tests
+                     have passed -->
                 <groupId>org.asciidoctor</groupId>
                 <artifactId>asciidoctor-maven-plugin</artifactId>
                 <version>${asciidoctor-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>render-docs</id>
+                        <phase>package</phase>
+                        <goals><goal>process-asciidoc</goal></goals>
+                    </execution>
+                </executions>
                 <configuration>
                     <sourceDirectory>${project.basedir}/docs</sourceDirectory>
                     <outputDirectory>${project.build.directory}/docs</outputDirectory>
