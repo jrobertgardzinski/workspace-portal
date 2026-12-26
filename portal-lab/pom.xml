@@ -16,7 +16,7 @@
 
       THIS MODULE SHIPS NOTHING. A design here is an implementation of a port the product already
       has (for closing an account: security's ContentPurge); a promise is a law taken from a Rule
-      of ../specs-2, checked in every arrangement Estate can produce; the product is a versioned
+      of ../specs-2, checked in every arrangement Architecture can produce; the product is a versioned
       file of outcomes (outcomes/).
 
       The boundary is the point: nothing at or above *-application, no framework, no JSON, no
@@ -35,6 +35,7 @@
         <junit.version>5.14.2</junit.version>
         <compiler-plugin.version>3.15.0</compiler-plugin.version>
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
+        <jqwik.version>1.9.3</jqwik.version>
         <enforcer-plugin.version>3.6.3</enforcer-plugin.version>
     </properties>
 
@@ -188,6 +189,13 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <!-- the author's deletion of one comment, for the playground -->
+            <groupId>com.jrobertgardzinski</groupId>
+            <artifactId>comments-orchestration</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <!-- the clock every time-dependent scenario takes, moved by the run's ticks (stage 5) -->
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>adjustable-clock</artifactId>
@@ -240,7 +248,7 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- the kernel and its simulation kit: Estate, the fakes' tables, the outbox -->
+        <!-- the kernel and its simulation kit: Architecture, the fakes' tables, the outbox -->
         <dependency>
             <groupId>com.jrobertgardzinski</groupId>
             <artifactId>orchestration</artifactId>
@@ -266,6 +274,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- the playground: every combination of content in every architecture -->
+            <groupId>net.jqwik</groupId>
+            <artifactId>jqwik</artifactId>
+            <version>${jqwik.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -279,6 +294,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${surefire-plugin.version}</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- jqwik's failure cache under target/, so mvn clean removes it -->
+                        <jqwik.database>${project.build.directory}/.jqwik-database</jqwik.database>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <!-- the glue goes out as a test-jar: portal-specs, which may speak JSON, hands the

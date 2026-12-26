@@ -1,0 +1,50 @@
+package com.jrobertgardzinski.portal.lab.playground.deletion;
+
+import com.jrobertgardzinski.email.domain.Email;
+import com.jrobertgardzinski.identity.UserId;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Anna deletes her comment, which Bob saved. Unlike the deletion of a meme or an account, this one
+ * tells nobody, as microservice-comments' README says, so no architecture cleans Bob's list. This
+ * test states what happens today; should the deletion be announced one day, it goes red.
+ */
+@ParameterizedClass
+@EnumSource
+class CommentDeletionTest {
+
+    @Parameter
+    Architecture architecture;
+
+    Portal portal;
+    UserId anna;
+    UserId bob;
+    String meme;
+    String comment;
+
+    @BeforeEach
+    void anna_commented_and_bob_saved_the_comment() {
+        portal = new Portal(architecture);
+        anna = portal.accounts.register(Email.of("anna@example.com"));
+        bob = portal.accounts.register(Email.of("bob@example.com"));
+        meme = portal.memes.publish(bob);
+        comment = portal.comments.write(meme, anna);
+        portal.savedItems.saveComment(comment, bob);
+    }
+
+    @Test
+    void comment_deletion_leaves_a_dead_reference() {
+        portal.comments.deleteComment(meme, comment, anna);
+        portal.deliverEvents();
+
+        assertFalse(portal.comments.has(comment));
+        assertTrue(portal.savedItems.hasComment(comment, bob)); // it points at nothing
+    }
+}

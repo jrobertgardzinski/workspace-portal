@@ -1,0 +1,113 @@
+package com.jrobertgardzinski.portal.lab.playground.deletion;
+
+import com.jrobertgardzinski.email.domain.Email;
+import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.orchestration.test.FakeTransactions.InjectedFailure;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.util.EnumSet;
+import java.util.Set;
+
+import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.BOBS_COMMENT;
+import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.MEME;
+import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.SAVED_COMMENT;
+import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.SAVED_MEME;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Anna deletes her meme, in every architecture. Bob commented on it and saved both the meme and his
+ * comment, so the deletion reaches three BCs. What differs between the architectures is in {@link Portal}.
+ */
+@ParameterizedClass
+@EnumSource
+class MemeDeletionTest {
+
+    /** What exists because of the meme. */
+    enum Trace { MEME, BOBS_COMMENT, SAVED_MEME, SAVED_COMMENT }
+
+    static final Set<Trace> EVERYTHING = EnumSet.allOf(Trace.class);
+    static final Set<Trace> NOTHING = Set.of();
+
+    @Parameter
+    Architecture architecture;
+
+    Portal portal;
+    UserId bob;
+    String meme;
+    String comment;
+
+    @BeforeEach
+    void anna_posted_a_meme_and_bob_commented_and_saved() {
+        portal = new Portal(architecture);
+        UserId anna = portal.accounts.register(Email.of("anna@example.com"));
+        bob = portal.accounts.register(Email.of("bob@example.com"));
+        meme = portal.memes.publish(anna);
+        comment = portal.comments.write(meme, bob);
+        portal.savedItems.saveMeme(meme, bob);
+        portal.savedItems.saveComment(comment, bob);
+    }
+
+    @Test
+    void failed_meme_deletion() {
+        portal.memes.process.database.failBeforeCommit();
+        assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
+        portal.deliverEvents();
+
+        assertEquals(switch (architecture) {
+            case MONOLITH -> EVERYTHING;                // one transaction: the rollback brought it all back
+            case MICROSERVICES -> Set.of(MEME);         // a transaction per process: only the meme came back
+            case MICROSERVICES_WITH_SAGA -> EVERYTHING; // no commit, so no event: nobody else heard of it
+        }, whatIsLeft());
+    }
+
+    @Test
+    void successful_meme_deletion() {
+        portal.memes.deleteMeme(meme);
+        portal.deliverEvents();
+
+        assertEquals(NOTHING, whatIsLeft());
+    }
+
+    @Test
+    void meme_deletion_while_comments_are_failing() {
+        portal.comments.process.database.failBeforeCommit();
+
+        switch (architecture) {
+            case MONOLITH -> {
+                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
+                assertEquals(EVERYTHING, whatIsLeft());
+            }
+            // the meme and the comment come back, but the saved items had already committed
+            case MICROSERVICES -> {
+                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
+                assertEquals(Set.of(Trace.MEME, Trace.BOBS_COMMENT, Trace.SAVED_MEME), whatIsLeft());
+            }
+            // Anna's meme goes at once; the event waits until the comments can take it
+            case MICROSERVICES_WITH_SAGA -> {
+                portal.memes.deleteMeme(meme);
+                assertThrows(InjectedFailure.class, portal::deliverEvents);
+                assertFalse(portal.memes.has(meme));
+                assertTrue(portal.comments.has(comment));
+
+                portal.deliverEvents(); // delivered again, and this time the comments work
+                assertEquals(NOTHING, whatIsLeft());
+            }
+        }
+    }
+
+    private Set<Trace> whatIsLeft() {
+        Set<Trace> left = EnumSet.noneOf(Trace.class);
+        if (portal.memes.has(meme)) left.add(MEME);
+        if (portal.comments.has(comment)) left.add(BOBS_COMMENT);
+        if (portal.savedItems.hasMeme(meme, bob)) left.add(SAVED_MEME);
+        if (portal.savedItems.hasComment(comment, bob)) left.add(SAVED_COMMENT);
+        return left;
+    }
+}
