@@ -1,11 +1,14 @@
 package com.jrobertgardzinski.comments.orchestration;
 
+import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.domain.FakeCommentRepository;
 import com.jrobertgardzinski.comments.domain.FakeCommentVotes;
 import com.jrobertgardzinski.comments.usecase.CommentModeration;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.database.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.database.InMemoryTable;
+import com.jrobertgardzinski.orchestration.test.messaging.InMemoryBroker;
+import com.jrobertgardzinski.orchestration.test.messaging.InMemoryOutbox;
 import com.jrobertgardzinski.voting.VoteDirection;
 
 import java.util.List;
@@ -29,6 +32,9 @@ final class CommentsWorld {
     final FakeTransactions database = new FakeTransactions();
     final FakeCommentRepository comments = new FakeCommentRepository(database);
     final FakeCommentVotes votes = new FakeCommentVotes(database);
+    private final InMemoryOutbox<String> outbox = new InMemoryOutbox<>(database, new InMemoryBroker<>());
+    /** Each deleted comment leaves as its id, and only after the commit. */
+    final CommentEvents events = (memeId, commentIds) -> commentIds.forEach(outbox::append);
     private final InMemoryTable<String, Boolean> hiddenRows = new InMemoryTable<>(database);
 
     final CommentModeration moderation = new CommentModeration() {
@@ -64,6 +70,7 @@ final class CommentsWorld {
                 votes.scoreOf(COMMENT),
                 votes.voteOf(COMMENT, ALICE.toString()),
                 votes.voteOf(COMMENT, BOB.toString()),
-                hiddenRows.snapshot());
+                hiddenRows.snapshot(),
+                outbox.sent());
     }
 }

@@ -13,12 +13,10 @@ import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Anna deletes her comment, which Bob saved. When it goes together with her account, Bob's list
- * is cleaned. When she deletes just the comment, nobody is told, as microservice-comments' README
- * says, so in every architecture his list points at nothing.
+ * Anna deletes her comment, which Bob saved, on its own or together with her account. Either way
+ * the comments say that it is gone, so in every architecture Bob's list points at nothing dead.
  */
 @ParameterizedClass
 @EnumSource
@@ -49,12 +47,12 @@ class CommentDeletionTest {
 
     // tag::comment[]
     @Test
-    void comment_deletion_leaves_a_dead_reference() {
+    void comment_deletion_leaves_no_dead_reference() {
         portal.comments.deleteComment(comment, anna);
         portal.deliverEvents();
 
         assertFalse(portal.comments.has(comment));
-        assertTrue(portal.savedItems.has(comment, bob)); // it points at nothing
+        assertFalse(portal.savedItems.has(comment, bob));
     }
     // end::comment[]
 

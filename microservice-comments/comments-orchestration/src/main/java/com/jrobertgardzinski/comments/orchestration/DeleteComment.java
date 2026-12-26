@@ -1,11 +1,13 @@
 package com.jrobertgardzinski.comments.orchestration;
 
 import com.jrobertgardzinski.comments.domain.Comment;
+import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -13,8 +15,9 @@ import java.util.Optional;
  * moderator may remove anyone's. The boundary decides who is a moderator (from the roles
  * microservice-security reports); this scenario enforces the rule and does the teardown.
  *
- * <p>All or nothing: the comment's votes and the comment itself go together, and the authority
- * they went on is read in the same transaction.
+ * <p>All or nothing: the comment's votes, the comment itself and the announcement that it is gone
+ * go together, and the authority they went on is read in the same transaction. Whoever saved the
+ * comment learns from the announcement that there is nothing left to point at.
  */
 public final class DeleteComment extends AllOrNothing<DeleteComment.Input, DeleteComment.Result> {
 
@@ -29,10 +32,12 @@ public final class DeleteComment extends AllOrNothing<DeleteComment.Input, Delet
 
     private final CommentRepository comments;
     private final CommentVotes votes;
+    private final CommentEvents events;
 
-    public DeleteComment(CommentRepository comments, CommentVotes votes) {
+    public DeleteComment(CommentRepository comments, CommentVotes votes, CommentEvents events) {
         this.comments = comments;
         this.votes = votes;
+        this.events = events;
     }
 
     @Override
@@ -55,6 +60,7 @@ public final class DeleteComment extends AllOrNothing<DeleteComment.Input, Delet
         }
         votes.purgeComment(commentId);
         comments.delete(commentId);
+        events.commentsDeleted(memeId, List.of(commentId));
         return new Result(Status.DELETED, !isAuthor);
     }
 }

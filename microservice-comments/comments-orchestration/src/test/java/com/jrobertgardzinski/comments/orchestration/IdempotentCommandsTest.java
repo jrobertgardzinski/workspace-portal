@@ -5,6 +5,7 @@ import com.jrobertgardzinski.comments.usecase.DeleteThread;
 import com.jrobertgardzinski.comments.usecase.MarkUserCommentsForErasure;
 import com.jrobertgardzinski.comments.usecase.PurgeUserComments;
 import com.jrobertgardzinski.comments.usecase.RestoreUserComments;
+import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentStatus;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
@@ -87,6 +88,8 @@ class IdempotentCommandsTest {
             }
         };
         final CommentVotes commentVotes = new FakeCommentVotes(votes);
+        final List<String> announced = new ArrayList<>();
+        final CommentEvents events = (memeId, commentIds) -> announced.addAll(commentIds);
 
         World() {
             comments.add(new Comment("c1", "m1", Optional.of(ALICE), "first", CommentStatus.ACTIVE, null));
@@ -124,6 +127,7 @@ class IdempotentCommandsTest {
             // invisible without this line
             f.put("marks", erasure.marks());
             f.put("hidden", Map.copyOf(hidden));
+            f.put("announced", List.copyOf(announced));
             f.put("votes", votes.entrySet().stream().collect(
                     LinkedHashMap::new, (m, e) -> m.put(e.getKey(), Map.copyOf(e.getValue())),
                     Map::putAll));
@@ -140,10 +144,10 @@ class IdempotentCommandsTest {
     private static Map<String, Consumer<World>> commands() {
         Map<String, Consumer<World>> c = new LinkedHashMap<>();
         c.put("delete a comment (author's own)",
-                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes),
+                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes, w.events),
                         new DeleteComment.Input("m1", "c1", ALICE, false)));
         c.put("delete a comment that is not there",
-                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes),
+                w -> Direct.run(new DeleteComment(w.repository, w.commentVotes, w.events),
                         new DeleteComment.Input("m1", "ghost", ALICE, false)));
         c.put("delete a whole thread",
                 w -> new DeleteThread(w.repository, w.erasure, w.commentVotes).execute("m1"));

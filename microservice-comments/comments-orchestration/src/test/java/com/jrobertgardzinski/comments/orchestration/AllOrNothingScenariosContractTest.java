@@ -14,8 +14,8 @@ import static com.jrobertgardzinski.comments.orchestration.CommentsWorld.MEME;
 
 /**
  * Every write of this service is all or nothing: broken just before its commit it leaves the
- * comments, their votes and the moderation flags as they were; run cleanly it commits once. One
- * world per test, built fresh by JUnit.
+ * comments, their votes and the moderation flags as they were and announces nothing; run cleanly it
+ * commits once. One world per test, built fresh by JUnit.
  */
 class AllOrNothingScenariosContractTest {
 
@@ -49,13 +49,13 @@ class AllOrNothingScenariosContractTest {
         }
     }
 
-    /** The comment's votes and the comment itself go together. */
+    /** The comment's votes, the comment itself and the announcement go together. */
     @Nested
     class DeleteCommentContractTest extends OnCommentsWorld<DeleteComment.Input, DeleteComment.Result> {
 
         @Override
         protected AllOrNothing<DeleteComment.Input, DeleteComment.Result> orchestration() {
-            return new DeleteComment(world.comments, world.votes);
+            return new DeleteComment(world.comments, world.votes, world.events);
         }
 
         @Override

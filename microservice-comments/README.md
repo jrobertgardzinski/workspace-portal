@@ -73,7 +73,7 @@ repackaged; every module above it is a plain, depend-able jar.
   costs a migration and a config class. What tipped it is that the loss was unrepairable — an emptied
   thread (no comments, or a redelivered event) announces nothing at all, so nothing ever re-derived a
   lost announcement, and the only repair left was the UI's read-repair dropping a stale reference.
-  Deleting a single comment does not announce anything either; only the cascade does.
+  Deleting a single comment announces it the same way, in the transaction of its `DeleteComment`.
 - **Kafka / the account-deletion saga** — `PURGE_USER_CONTENT` on `content-commands` purges the
   leaver's comments under this service's axis of the policy (`DELETE` | `ANONYMIZE_AUTHOR` |
   `KEEP_POPULAR_ANONYMIZED:<n>`; wizard override wins over the `PURGE_COMMENTS_POLICY` default);

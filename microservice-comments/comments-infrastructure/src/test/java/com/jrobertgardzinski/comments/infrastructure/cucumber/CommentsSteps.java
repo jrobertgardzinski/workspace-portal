@@ -147,7 +147,7 @@ public class CommentsSteps {
         // the essence of the choreography: memes knows only that the meme is gone — which comments
         // hung under it is knowledge only this service has, so only this service can pass it on
         assertEquals(1, cascadeAnnouncements.announcements().size(),
-                "one dropped thread, one announcement");
+                "one deletion, one announcement");
         var announced = cascadeAnnouncements.announcements().get(0);
         assertEquals(TestAuthConfig.EXISTING_MEME, announced.memeId());
         assertEquals(List.of(commentId), announced.commentIds(),
@@ -157,9 +157,8 @@ public class CommentsSteps {
     @Then("nothing is announced to the collections service")
     public void nothingIsAnnounced() {
         assertTrue(cascadeAnnouncements.announcements().isEmpty(),
-                "COMMENTS_DELETED belongs to the MEME_DELETED cascade alone, and only when it "
-                        + "actually took comments — a single deletion by its author is nobody "
-                        + "else's business, and an empty list is pure noise");
+                "COMMENTS_DELETED goes out only when comments actually went — an empty list is "
+                        + "pure noise");
     }
 
     private Response lastPage;

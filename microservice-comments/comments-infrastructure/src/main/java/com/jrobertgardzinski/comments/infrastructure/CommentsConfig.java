@@ -11,6 +11,7 @@ import com.jrobertgardzinski.orchestration.spring.SpringTransactions;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import com.jrobertgardzinski.comments.usecase.CommentModeration;
+import com.jrobertgardzinski.comments.domain.CommentEvents;
 import com.jrobertgardzinski.comments.domain.CommentRepository;
 import com.jrobertgardzinski.comments.domain.CommentVotes;
 import com.jrobertgardzinski.comments.orchestration.DeleteComment;
@@ -72,9 +73,10 @@ class CommentsConfig {
     }
 
     @Bean
-    DeleteComment deleteComment(CommentRepository commentRepository, CommentVotes commentVotes) {
-        // all or nothing by its kind: purge votes + delete comment land or fail together
-        return new DeleteComment(commentRepository, commentVotes);
+    DeleteComment deleteComment(CommentRepository commentRepository, CommentVotes commentVotes,
+                                CommentEvents commentEvents) {
+        // all or nothing by its kind: purge votes + delete comment + announce it land or fail together
+        return new DeleteComment(commentRepository, commentVotes, commentEvents);
     }
 
     @Bean

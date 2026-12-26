@@ -166,6 +166,7 @@ class TransactionalDecoratorsTest {
         // without the scenario's transaction the votes would be gone while the comment survived
         assertTrue(repository.find(commentId).isPresent(), "the comment must survive the crash");
         assertEquals(2, voteRows(commentId), "the purged votes must be rolled back");
+        assertTrue(cascadeAnnouncements.announcements().isEmpty(), "a comment that stayed is not announced as gone");
     }
 
     @Test

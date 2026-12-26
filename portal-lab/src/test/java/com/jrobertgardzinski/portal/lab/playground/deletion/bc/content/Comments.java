@@ -49,7 +49,7 @@ public class Comments extends ContentService {
                 Observations.silent(), process.database);
         memeDeletion = new CommentsDeletionParticipant(new DeleteThread(repository, repository, votes),
                 events, process.database);
-        deleteComment = new DeleteComment(repository, votes); // takes no CommentEvents: it tells nobody
+        deleteComment = new DeleteComment(repository, votes, events);
     }
 
     @Override
