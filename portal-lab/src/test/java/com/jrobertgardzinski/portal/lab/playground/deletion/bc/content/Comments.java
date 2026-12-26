@@ -54,19 +54,19 @@ public class Comments extends ContentService {
 
     @Override
     public void post(UserId author) {
-        String somebodysMeme = UUID.randomUUID().toString();
+        Meme somebodysMeme = new Meme(UUID.randomUUID().toString());
         write(somebodysMeme, author);
     }
 
-    public String write(String memeId, UserId author) {
+    public Comment write(Meme meme, UserId author) {
         String commentId = UUID.randomUUID().toString();
-        repository.wrote(commentId, memeId, author);
-        return commentId;
+        repository.wrote(commentId, meme.id(), author);
+        return new Comment(commentId, meme);
     }
 
-    public void deleteComment(String memeId, String commentId, UserId author) {
+    public void deleteComment(Comment comment, UserId author) {
         new OrchestrationRunner(process.database)
-                .run(deleteComment, new DeleteComment.Input(memeId, commentId, author, false));
+                .run(deleteComment, new DeleteComment.Input(comment.under().id(), comment.id(), author, false));
     }
 
     /** The meme is gone, so its thread goes. */
@@ -79,8 +79,8 @@ public class Comments extends ContentService {
         accountDeletion.handle(command);
     }
 
-    public boolean has(String commentId) {
-        return repository.find(commentId).isPresent();
+    public boolean has(Comment comment) {
+        return repository.find(comment.id()).isPresent();
     }
 
     @Override

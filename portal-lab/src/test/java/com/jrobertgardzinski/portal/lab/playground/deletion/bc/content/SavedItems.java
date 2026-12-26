@@ -45,16 +45,12 @@ public class SavedItems extends ContentService {
 
     @Override
     public void post(UserId author) {
-        String somebodysMeme = UUID.randomUUID().toString();
-        saveMeme(somebodysMeme, author);
+        Meme somebodysMeme = new Meme(UUID.randomUUID().toString());
+        save(somebodysMeme, author);
     }
 
-    public void saveMeme(String memeId, UserId who) {
-        repository.add(who, LIST, meme(memeId));
-    }
-
-    public void saveComment(String commentId, UserId who) {
-        repository.add(who, LIST, comment(commentId));
+    public void save(Saveable item, UserId who) {
+        repository.add(who, LIST, referenceTo(item));
     }
 
     /** The meme is gone, so nobody's list points at it. */
@@ -75,20 +71,15 @@ public class SavedItems extends ContentService {
         memeDeletion.handle(event);
     }
 
-    public boolean hasMeme(String memeId, UserId who) {
-        return repository.list(who, LIST).contains(meme(memeId));
+    public boolean has(Saveable item, UserId who) {
+        return repository.list(who, LIST).contains(referenceTo(item));
     }
 
-    public boolean hasComment(String commentId, UserId who) {
-        return repository.list(who, LIST).contains(comment(commentId));
-    }
-
-    private static ItemRef meme(String id) {
-        return new ItemRef(CollectionsDeletionParticipant.MEME_ITEM_TYPE, id);
-    }
-
-    private static ItemRef comment(String id) {
-        return new ItemRef(CollectionsDeletionParticipant.COMMENT_ITEM_TYPE, id);
+    private static ItemRef referenceTo(Saveable item) {
+        return new ItemRef(switch (item) {
+            case Meme meme -> CollectionsDeletionParticipant.MEME_ITEM_TYPE;
+            case Comment comment -> CollectionsDeletionParticipant.COMMENT_ITEM_TYPE;
+        }, item.id());
     }
 
     @Override

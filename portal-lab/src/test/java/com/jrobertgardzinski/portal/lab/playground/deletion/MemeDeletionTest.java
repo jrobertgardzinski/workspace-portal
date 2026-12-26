@@ -3,6 +3,8 @@ package com.jrobertgardzinski.portal.lab.playground.deletion;
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions.InjectedFailure;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Comment;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Meme;
 import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Architecture;
 import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Portal;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,8 +43,8 @@ class MemeDeletionTest {
     Portal portal;
     UserId anna;
     UserId bob;
-    String meme;
-    String comment;
+    Meme meme;
+    Comment comment;
 
     // tag::given[]
     @BeforeEach
@@ -52,8 +54,8 @@ class MemeDeletionTest {
         bob = portal.accounts.register(Email.of("bob@example.com"));
         meme = portal.memes.publish(anna);
         comment = portal.comments.write(meme, bob);
-        portal.savedItems.saveMeme(meme, bob);
-        portal.savedItems.saveComment(comment, bob);
+        portal.savedItems.save(meme, bob);
+        portal.savedItems.save(comment, bob);
     }
     // end::given[]
 
@@ -116,8 +118,8 @@ class MemeDeletionTest {
         Set<Trace> left = EnumSet.noneOf(Trace.class);
         if (portal.memes.has(meme)) left.add(MEME);
         if (portal.comments.has(comment)) left.add(BOBS_COMMENT);
-        if (portal.savedItems.hasMeme(meme, bob)) left.add(SAVED_MEME);
-        if (portal.savedItems.hasComment(comment, bob)) left.add(SAVED_COMMENT);
+        if (portal.savedItems.has(meme, bob)) left.add(SAVED_MEME);
+        if (portal.savedItems.has(comment, bob)) left.add(SAVED_COMMENT);
         return left;
     }
 }

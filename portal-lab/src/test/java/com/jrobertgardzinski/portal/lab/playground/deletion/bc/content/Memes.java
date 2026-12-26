@@ -56,14 +56,14 @@ public class Memes extends ContentService {
         publish(author);
     }
 
-    public String publish(UserId author) {
+    public Meme publish(UserId author) {
         String memeId = UUID.randomUUID().toString();
         repository.posted(memeId, author);
-        return memeId;
+        return new Meme(memeId);
     }
 
-    public void deleteMeme(String memeId, UserId author) {
-        new OrchestrationRunner(process.database).run(takeMemeDown, new TakeMemeDown.Input(memeId, author, false));
+    public void deleteMeme(Meme meme, UserId author) {
+        new OrchestrationRunner(process.database).run(takeMemeDown, new TakeMemeDown.Input(meme.id(), author, false));
     }
 
     @Override
@@ -71,8 +71,8 @@ public class Memes extends ContentService {
         accountDeletion.handle(command);
     }
 
-    public boolean has(String memeId) {
-        return repository.find(memeId).isPresent();
+    public boolean has(Meme meme) {
+        return repository.find(meme.id()).isPresent();
     }
 
     @Override

@@ -2,6 +2,8 @@ package com.jrobertgardzinski.portal.lab.playground.deletion;
 
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Comment;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.Meme;
 import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Architecture;
 import com.jrobertgardzinski.portal.lab.playground.deletion.portal.Portal;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,8 +32,8 @@ class CommentDeletionTest {
     Portal portal;
     UserId anna;
     UserId bob;
-    String meme;
-    String comment;
+    Meme meme;
+    Comment comment;
 
     @BeforeEach
     void anna_commented_and_bob_saved_the_comment() {
@@ -40,16 +42,16 @@ class CommentDeletionTest {
         bob = portal.accounts.register(Email.of("bob@example.com"));
         meme = portal.memes.publish(bob);
         comment = portal.comments.write(meme, anna);
-        portal.savedItems.saveComment(comment, bob);
+        portal.savedItems.save(comment, bob);
     }
 
     @Test
     void comment_deletion_leaves_a_dead_reference() {
-        portal.comments.deleteComment(meme, comment, anna);
+        portal.comments.deleteComment(comment, anna);
         portal.deliverEvents();
 
         assertFalse(portal.comments.has(comment));
-        assertTrue(portal.savedItems.hasComment(comment, bob)); // it points at nothing
+        assertTrue(portal.savedItems.has(comment, bob)); // it points at nothing
     }
 
     @Test
@@ -58,6 +60,6 @@ class CommentDeletionTest {
         portal.deliverEvents();
 
         assertFalse(portal.comments.has(comment));
-        assertFalse(portal.savedItems.hasComment(comment, bob));
+        assertFalse(portal.savedItems.has(comment, bob));
     }
 }
