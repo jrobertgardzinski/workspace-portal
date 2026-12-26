@@ -1,0 +1,98 @@
+= Usunięcie konta
+:lang: pl
+:toc: left
+:toc-title: Spis treści
+:source-highlighter: rouge
+:webfonts!:
+:test: ../src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/AccountDeletionTest.java
+
+Anna usuwa swoje konto. Razem z nim ma zniknąć wszystko, co zostawiła: memy, komentarze i zapisane.
+Jedna decyzja Anny dotyka więc czterech kontekstów: kont i trzech rodzajów treści.
+
+Co się stanie, gdy treści już usunięto, a usunięcie konta zawiedzie? To zależy od architektury.
+
+== W skrócie
+
+[cols="2,2,3,3,3"]
+|===
+| | Monolit | Monolit z osobnymi komentarzami | Mikroserwisy bez sagi | Mikroserwisy z sagą
+
+| *Wszystko działa*
+| nic nie zostaje
+| nic nie zostaje
+| nic nie zostaje
+| nic nie zostaje
+
+| *Usunięcie konta zawodzi*
+| zostaje konto i wszystkie treści
+| zostaje konto, ale *przepadły komentarze*
+| zostaje konto, ale *przepadły wszystkie treści*
+| zostaje konto, a ukryte treści wracają
+|===
+
+Wariant bez sagi istnieje tylko tutaj, żeby pokazać, co się psuje.
+W produkcji usunięcie konta prowadzi saga, a poligon używa jej prawdziwych decyzji.
+
+== Punkt wyjścia
+
+[source,java,indent=0]
+----
+include::{test}[tag=given]
+----
+
+Test przechodzi przez każdą architekturę z każdym zestawem treści, także pustym:
+
+[source,java,indent=0]
+----
+include::{test}[tag=every-content]
+----
+
+== Wszystko działa
+
+[source,java,indent=0]
+----
+include::{test}[tag=successful]
+----
+
+Druga asercja o treściach pilnuje sagi: ukryte to jeszcze nie usunięte.
+Po udanym usunięciu konta nie może zostać nic, nawet ukrytego.
+
+== Usunięcie konta zawodzi
+
+Transakcja, która usuwa konto, pada tuż przed zatwierdzeniem.
+
+[source,java,indent=0]
+----
+include::{test}[tag=failed]
+----
+
+Bez sagi konta wołają pozostałe serwisy w trakcie swojej transakcji. Kto ma własną bazę, zatwierdza
+wcześniej i nikt go już nie cofnie. Anna zostaje z kontem, ale bez treści.
+
+Z sagą treści były tylko ukryte, więc jest do czego wracać.
+
+Różni się też to, co widzi Anna:
+
+[source,java,indent=0]
+----
+include::{test}[tag=in-vain]
+----
+
+Bez sagi od razu dostaje błąd. Z sagą składa tylko prośbę, a o awarii system dowiaduje się później.
+
+== Dlaczego orkiestracja
+
+Usunięciem konta kieruje offboarding:
+
+. konta przyjmują prośbę Anny,
+. offboarding każe ukryć treści i czeka na potwierdzenie od każdego serwisu,
+. gdy wszystko jest ukryte, konta usuwają konto albo je zachowują,
+. offboarding każe odpowiednio: zniszczyć ukryte treści albo je przywrócić.
+
+*Punktem bez odwrotu jest zatwierdzenie usunięcia konta.* Przed nim wszystko da się cofnąć,
+po nim trzeba już tylko dokończyć niszczenie treści.
+
+Ktoś musi zebrać potwierdzenia i zdecydować, co dalej, i to jest praca dla orkiestratora.
+Przy link:meme-deletion.html[usunięciu mema] takiej decyzji nie ma, dlatego tam wystarcza choreografia.
+
+Ceną jest chwila, w której treści są już ukryte, a konto jeszcze istnieje.

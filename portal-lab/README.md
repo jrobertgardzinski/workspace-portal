@@ -8,9 +8,11 @@ tu kod produkcyjny portalu na bazach w pamięci, bez Dockera, Kafki i HTTP.
 ## Od czego zacząć
 
 - [`AccountDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/AccountDeletionTest.java): Anna usuwa konto.
+  To samo z omówieniem: [`docs/account-deletion.adoc`](docs/account-deletion.adoc).
 - [`MemeDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/MemeDeletionTest.java): Anna usuwa mema, który Bob skomentował i zapisał.
   To samo z omówieniem: [`docs/meme-deletion.adoc`](docs/meme-deletion.adoc).
 - [`CommentDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/CommentDeletionTest.java): Anna usuwa komentarz, który Bob zapisał, sam albo razem z kontem.
+  To samo z omówieniem: [`docs/comment-deletion.adoc`](docs/comment-deletion.adoc).
 
 Wszystkie różnice między architekturami są w [`portal/Portal.java`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/portal/Portal.java).
 Pakiet `bc`: `accounts` to konta, `content` to memy, komentarze i zapisane, `offboarding` prowadzi sagę.

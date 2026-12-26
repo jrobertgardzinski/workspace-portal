@@ -1,0 +1,65 @@
+= Usunięcie komentarza
+:lang: pl
+:toc: left
+:toc-title: Spis treści
+:source-highlighter: rouge
+:webfonts!:
+:test: ../src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/CommentDeletionTest.java
+
+Anna skomentowała mema Boba, a Bob zapisał jej komentarz. Komentarz może zniknąć na dwa sposoby:
+Anna usuwa go sama albo znika razem z jej kontem.
+
+Tu nic nie zawodzi. Pytanie brzmi: czy ktoś powie zapisanym, że komentarza już nie ma?
+
+== W skrócie
+
+[cols="2,2,3"]
+|===
+| | Komentarz | Lista zapisanych Boba
+
+| *Anna usuwa komentarz*
+| znika
+| *odnośnik zostaje i prowadzi donikąd*
+
+| *Anna usuwa konto*
+| znika
+| odnośnik znika
+|===
+
+W każdej architekturze wynik jest ten sam.
+
+== Punkt wyjścia
+
+[source,java,indent=0]
+----
+include::{test}[tag=given]
+----
+
+== Anna usuwa komentarz
+
+[source,java,indent=0]
+----
+include::{test}[tag=comment]
+----
+
+Komentarze usuwają go w swojej transakcji i nikomu o tym nie mówią. Tak samo działa produkcja
+i tak opisuje to README `microservice-comments`.
+
+Nie pomoże tu ani saga, ani wspólna baza monolitu. Transakcja obejmuje tylko to, co ktoś w niej zrobił,
+a zapisanych nikt nie zawołał.
+
+== Anna usuwa konto
+
+[source,java,indent=0]
+----
+include::{test}[tag=account]
+----
+
+Tym razem komentarze ogłaszają `CommentsDeleted`, a zapisane usuwają odnośniki do nich.
+To samo zdarzenie sprząta po link:meme-deletion.html[usunięciu mema].
+
+== Co z tego wynika
+
+*Martwy odnośnik to nie awaria transakcji, tylko brak zdarzenia.* Żeby go usunąć, komentarze musiałyby
+ogłaszać `CommentsDeleted` także po usunięciu pojedynczego komentarza. Zapisane już umieją na nie
+zareagować.

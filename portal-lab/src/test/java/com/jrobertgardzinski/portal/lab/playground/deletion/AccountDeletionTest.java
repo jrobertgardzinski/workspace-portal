@@ -43,15 +43,18 @@ class AccountDeletionTest {
     Portal portal;
     UserId anna;
 
+    // tag::given[]
     @BeforeEach
     void anna_has_an_account_and_posted() {
         portal = new Portal(architecture);
         anna = portal.accounts.register(ANNA);
         portal.post(anna, posted);
     }
+    // end::given[]
 
     // ---------- the story ----------
 
+    // tag::failed[]
     @Test
     void failed_account_deletion() {
         portal.accounts.breakDeletion();
@@ -60,13 +63,19 @@ class AccountDeletionTest {
 
         assertTrue(portal.accounts.exists(ANNA));
         assertEquals(switch (architecture) {
-            case MONOLITH -> posted;                // one transaction: the rollback brought it all back
-            case MONOLITH_WITH_SEPARATE_COMMENTS -> postedWithoutComments(); // only they had their own transaction
-            case MICROSERVICES -> NOTHING;          // a transaction per process: the content is lost
-            case MICROSERVICES_WITH_SAGA -> posted; // the content was only hidden, and is restored
+            // one transaction: the rollback brought it all back
+            case MONOLITH -> posted;
+            // only they had their own transaction
+            case MONOLITH_WITH_SEPARATE_COMMENTS -> postedWithoutComments();
+            // a transaction per process: the content is lost
+            case MICROSERVICES -> NOTHING;
+            // the content was only hidden, and is restored
+            case MICROSERVICES_WITH_SAGA -> posted;
         }, portal.visibleContentOf(anna));
     }
+    // end::failed[]
 
+    // tag::successful[]
     @Test
     void successful_account_deletion() {
         portal.deleteAccount(ANNA);
@@ -76,22 +85,28 @@ class AccountDeletionTest {
         assertEquals(NOTHING, portal.visibleContentOf(anna));
         assertEquals(NOTHING, portal.hiddenContentOf(anna));
     }
+    // end::successful[]
 
+    // tag::in-vain[]
     private void anna_deletes_her_account_in_vain() {
         switch (architecture) {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES ->
                     assertThrows(InjectedFailure.class, () -> portal.deleteAccount(ANNA));
-            case MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA); // she only asks; the failure comes later, and the saga handles it
+            // she only asks; the failure comes later, and the saga handles it
+            case MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA);
         }
     }
+    // end::in-vain[]
 
     private Set<Content> postedWithoutComments() {
         return posted.stream().filter(content -> content != Content.COMMENT).collect(Collectors.toSet());
     }
 
+    // tag::every-content[]
     static Stream<Arguments> everyArchitectureWithEveryContent() {
         return Combinators.combine(Arbitraries.of(Architecture.class), Arbitraries.of(Content.class).set())
                 .as(Arguments::of)
                 .allValues().orElseThrow();
     }
+    // end::every-content[]
 }

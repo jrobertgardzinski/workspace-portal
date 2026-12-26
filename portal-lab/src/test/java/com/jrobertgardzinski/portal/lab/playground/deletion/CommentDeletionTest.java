@@ -35,6 +35,7 @@ class CommentDeletionTest {
     Meme meme;
     Comment comment;
 
+    // tag::given[]
     @BeforeEach
     void anna_commented_and_bob_saved_the_comment() {
         portal = new Portal(architecture);
@@ -44,7 +45,9 @@ class CommentDeletionTest {
         comment = portal.comments.write(meme, anna);
         portal.savedItems.save(comment, bob);
     }
+    // end::given[]
 
+    // tag::comment[]
     @Test
     void comment_deletion_leaves_a_dead_reference() {
         portal.comments.deleteComment(comment, anna);
@@ -53,7 +56,9 @@ class CommentDeletionTest {
         assertFalse(portal.comments.has(comment));
         assertTrue(portal.savedItems.has(comment, bob)); // it points at nothing
     }
+    // end::comment[]
 
+    // tag::account[]
     @Test
     void account_deletion_leaves_no_dead_reference() {
         portal.deleteAccount(ANNA);
@@ -62,4 +67,5 @@ class CommentDeletionTest {
         assertFalse(portal.comments.has(comment));
         assertFalse(portal.savedItems.has(comment, bob));
     }
+    // end::account[]
 }
