@@ -1,7 +1,8 @@
 # Poligon: usuwanie w różnych architekturach
 
 Co zostaje, gdy usunięcie konta, mema albo komentarza zawiedzie w połowie? To samo zdarzenie
-puszczamy w trzech architekturach: w monolicie, w mikroserwisach i w mikroserwisach z sagą. Działają
+puszczamy w czterech architekturach: w monolicie, w monolicie z osobnymi komentarzami,
+w mikroserwisach i w mikroserwisach z sagą. Działają
 tu prawdziwe przypadki użycia portalu na bazach w pamięci, bez Dockera, Kafki i HTTP.
 
 ## Od czego zacząć

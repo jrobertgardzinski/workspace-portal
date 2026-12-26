@@ -42,27 +42,32 @@ public class Portal {
         Process accountsProcess = new Process();
         accounts = new Accounts(accountsProcess,
                 leaver -> everyContentService(service -> service.delete(leaver)), publisherIn(accountsProcess));
-        Process memesProcess = processForContent();
+        Process memesProcess = processFor(Content.MEME);
         memes = new Memes(memesProcess, publisherIn(memesProcess));
-        Process commentsProcess = processForContent();
+        Process commentsProcess = processFor(Content.COMMENT);
         comments = new Comments(commentsProcess, publisherIn(commentsProcess));
-        savedItems = new SavedItems(processForContent());
+        savedItems = new SavedItems(processFor(Content.SAVED_ITEM));
         Process offboardingProcess = new Process();
         offboarding = new Offboarding(offboardingProcess, namesOf(Content.values()), publisherIn(offboardingProcess));
         broker.subscribe(Object.class, message -> react(message.payload()));
     }
 
-    private Process processForContent() {
+    private Process processFor(Content content) {
         return switch (architecture) {
             case MONOLITH -> accounts.process;
+            case MONOLITH_WITH_SEPARATE_COMMENTS -> content == Content.COMMENT ? new Process() : accounts.process;
             case MICROSERVICES, MICROSERVICES_WITH_SAGA -> new Process();
         };
     }
 
-    /** How one BC tells the others: by calling them now, or by an event that leaves only after its commit. */
+    /**
+     * How one BC tells the others: by calling them now, or by an event that leaves only after its commit.
+     * What separate comments tell the monolith while it waits for them is their answer, so the monolith
+     * acts on it in the transaction it already has open.
+     */
     private Consumer<Object> publisherIn(Process process) {
         return switch (architecture) {
-            case MONOLITH, MICROSERVICES -> this::react;
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES -> this::react;
             case MICROSERVICES_WITH_SAGA -> new InMemoryOutbox<>(process.database, broker)::append;
         };
     }
@@ -100,7 +105,7 @@ public class Portal {
 
     public void deleteAccount(Email email) {
         switch (architecture) {
-            case MONOLITH, MICROSERVICES -> accounts.delete(email);
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES -> accounts.delete(email);
             case MICROSERVICES_WITH_SAGA -> {
                 accounts.requestDeletion(email);
                 deliverEvents();

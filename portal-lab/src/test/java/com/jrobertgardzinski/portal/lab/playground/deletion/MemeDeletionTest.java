@@ -67,6 +67,8 @@ class MemeDeletionTest {
 
         assertEquals(switch (architecture) {
             case MONOLITH -> EVERYTHING;                // one transaction: the rollback brought it all back
+            case MONOLITH_WITH_SEPARATE_COMMENTS ->     // Bob saved a comment that is no longer there
+                    Set.of(MEME, SAVED_MEME, SAVED_COMMENT);
             case MICROSERVICES -> Set.of(MEME);         // a transaction per process: only the meme came back
             case MICROSERVICES_WITH_SAGA -> EVERYTHING; // no commit, so no event: nobody else heard of it
         }, whatIsLeft());
@@ -89,7 +91,7 @@ class MemeDeletionTest {
         portal.comments.process.database.failBeforeCommit();
 
         switch (architecture) {
-            case MONOLITH -> {
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS -> {
                 assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
                 assertEquals(EVERYTHING, whatIsLeft());
             }

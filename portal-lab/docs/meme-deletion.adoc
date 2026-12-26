@@ -13,27 +13,30 @@ Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
 
 == W skrócie
 
-[cols="2,2,3,3"]
+[cols="2,2,3,3,3"]
 |===
-| | Monolit | Mikroserwisy bez sagi | Mikroserwisy z sagą
+| | Monolit | Monolit z osobnymi komentarzami | Mikroserwisy bez sagi | Mikroserwisy z sagą
 
 | *Wszystko działa*
+| nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
 
 | *Memy zawodzą*
 | zostaje wszystko
+| *przepada komentarz*, a zapisany odnośnik prowadzi donikąd
 | zostaje sam mem, *rzeczy Boba przepadły*
 | zostaje wszystko
 
 | *Komentarze zawodzą*
 | zostaje wszystko
+| zostaje wszystko
 | *przepada zapisany komentarz*, reszta zostaje
 | mem znika od razu, reszta po ponownym dostarczeniu zdarzenia
 |===
 
-Mikroserwisy bez sagi istnieją tylko tutaj, żeby pokazać, co się psuje.
+Warianty bez sagi istnieją tylko tutaj, żeby pokazać, co się psuje.
 W produkcji usunięcie mema idzie przez zdarzenia.
 
 == Punkt wyjścia
@@ -64,6 +67,9 @@ include::{test}[tag=failed]
 Bez sagi memy wołają pozostałe serwisy w trakcie swojej transakcji. Tamte zatwierdzają własne
 transakcje wcześniej i nikt ich już nie cofnie: mem wraca, ale bez komentarza Boba.
 
+Gdy osobno są tylko komentarze, tylko one nie wracają. Mem i zapisane odnośniki leżą w bazie
+monolitu, więc cofają się razem, a odnośnik do komentarza prowadzi donikąd.
+
 Z sagą zdarzenie wychodzi dopiero po zatwierdzeniu. Skoro zatwierdzenia nie było, nikt o niczym
 nie usłyszał.
 
@@ -76,7 +82,9 @@ Teraz pada transakcja komentarzy.
 include::{test}[tag=comments-failing]
 ----
 
-Bez sagi komentarze zdążyły powiadomić zapisane, a te zatwierdziły swoją transakcję jako pierwsze.
+Monolit czeka na odpowiedź komentarzy przed własnym zatwierdzeniem. Gdy zawiodą, cofa wszystko.
+
+W mikroserwisach bez sagi komentarze zdążyły powiadomić zapisane, a te zatwierdziły swoją transakcję jako pierwsze.
 Mem i komentarz wracają, ale Bob nie ma już zapisanego komentarza.
 
 Z sagą Anna nie czeka na komentarze. Jej mema już nie ma, a zdarzenie zostaje w kolejce i przychodzi

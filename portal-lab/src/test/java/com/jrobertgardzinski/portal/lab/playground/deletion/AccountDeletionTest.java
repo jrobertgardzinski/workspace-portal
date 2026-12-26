@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,6 +60,7 @@ class AccountDeletionTest {
         assertTrue(portal.accounts.exists(ANNA));
         assertEquals(switch (architecture) {
             case MONOLITH -> posted;                // one transaction: the rollback brought it all back
+            case MONOLITH_WITH_SEPARATE_COMMENTS -> postedWithoutComments(); // only they had their own transaction
             case MICROSERVICES -> NOTHING;          // a transaction per process: the content is lost
             case MICROSERVICES_WITH_SAGA -> posted; // the content was only hidden, and is restored
         }, portal.visibleContentOf(anna));
@@ -71,6 +73,10 @@ class AccountDeletionTest {
         assertFalse(portal.accounts.exists(ANNA));
         assertEquals(NOTHING, portal.visibleContentOf(anna));
         assertEquals(NOTHING, portal.hiddenContentOf(anna));
+    }
+
+    private Set<Content> postedWithoutComments() {
+        return posted.stream().filter(content -> content != Content.COMMENT).collect(Collectors.toSet());
     }
 
     static Stream<Arguments> everyArchitectureWithEveryContent() {
