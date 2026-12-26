@@ -43,7 +43,7 @@ final class MemesWorld {
     private final InMemoryTable<String, Set<Tag>> tagRows = new InMemoryTable<>(database);
     private final InMemoryTable<String, Boolean> flagRows = new InMemoryTable<>(database);
     private final InMemoryOutbox<String> deletions =
-            new InMemoryOutbox<>(database, new InMemoryBroker<>(memeId -> memeId));
+            new InMemoryOutbox<>(database, new InMemoryBroker<>());
 
     final MemeContentIndex contentIndex = new MemeContentIndex() {
         @Override

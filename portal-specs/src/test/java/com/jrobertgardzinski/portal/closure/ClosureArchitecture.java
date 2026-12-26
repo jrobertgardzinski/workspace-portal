@@ -55,9 +55,7 @@ import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.offboarding.usecase.SweepOverdue;
-import com.jrobertgardzinski.orchestration.test.AnyBroker;
 import com.jrobertgardzinski.orchestration.test.Broker;
-import com.jrobertgardzinski.orchestration.test.Architecture;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;
 import com.jrobertgardzinski.orchestration.test.InMemoryOutbox;
 import com.jrobertgardzinski.purge.PurgeRule;
@@ -80,8 +78,8 @@ import static org.mockito.Mockito.mock;
 
 /**
  * The account-closure saga deployed ONE way: the real router and the real three participants,
- * every part's rows in the database {@link Architecture} gives that part, and between the parts a broker
- * known only by its contract ({@link AnyBroker}). Built anew for every run, because an architecture is
+ * every part's rows in the database {@link Arrangement} gives that part, and between the parts a broker
+ * known only by its contract ({@link AnyBroker}). Built anew for every run, because an arrangement is
  * one arrangement and a broker is one seed's adversary.
  *
  * <p>Where {@link ClosureInOneProcess} stages its transactions as snapshots of the whole world,
@@ -165,7 +163,7 @@ final class ClosureArchitecture {
         }
     }
 
-    private final Architecture architecture;
+    private final Arrangement arrangement;
     private final AnyBroker<Copy> broker;
     private final Map<String, List<String>> groupsReading = new LinkedHashMap<>();
     /** Where every outbox's relay and every loop's producer hands a post: the topic's readers each get a copy. */
@@ -192,13 +190,13 @@ final class ClosureArchitecture {
     private final PurgeUserItems purgeItems;
     private final CollectionsClosureParticipant collectionsParticipant;
 
-    ClosureArchitecture(Architecture architecture, AnyBroker.Delivery delivery, AnyBroker.Order order) {
-        this.architecture = architecture;
-        this.broker = AnyBroker.guaranteeing(delivery, order, Copy::partition);
+    ClosureArchitecture(Arrangement arrangement, AnyBroker.Order order) {
+        this.arrangement = arrangement;
+        this.broker = new AnyBroker<>(order, Copy::partition);
 
         // ---- offboarding: the router over its scenarios, each in a transaction of its database,
         // each saying what it says through the port, into an outbox in that same database
-        FakeTransactions offboardingDatabase = architecture.database(OFFBOARDING);
+        FakeTransactions offboardingDatabase = arrangement.database(OFFBOARDING);
         sagas = new FakeSagaStore(offboardingDatabase);
         InMemoryOutbox<Post> offboardingOutbox = new InMemoryOutbox<>(offboardingDatabase, topics);
         SagaAnnouncer announcer = new RenderingAnnouncer(new SagaMessages(MAPPER),
@@ -209,7 +207,7 @@ final class ClosureArchitecture {
                 new RecordPurgeConfirmation(new RecordConfirmation(sagas, participants), announcer, CLOCK),
                 new SettleContent(new DecideByAccountFate(sagas), announcer, CLOCK),
                 new SweepOverdueSagas(new SweepOverdue(sagas, PURGE_TIMEOUT), announcer, CLOCK),
-                architecture.runner(OFFBOARDING), MAPPER);
+                arrangement.runner(OFFBOARDING), MAPPER);
         // which arrival is whose is the adapter's to say, by topic, as SagaTopics#senderOf does
         consume(OFFBOARDING, SECURITY_EVENTS, post -> offboardingHears(Source.SECURITY, post));
         consume(OFFBOARDING, MEMES_EVENTS, post -> offboardingHears(Source.participant(MEMES), post));
@@ -219,7 +217,7 @@ final class ClosureArchitecture {
         // ---- memes: its rows, its outbox and its transactions, all in its database (a part's
         // database IS its Transactions: the participant is handed it as production hands it the
         // engine its scenarios run on)
-        FakeTransactions memesDatabase = architecture.database(MEMES);
+        FakeTransactions memesDatabase = arrangement.database(MEMES);
         memes = new FakeMemeRepository(memesDatabase);
         InMemoryOutbox<Post> memesOutbox = new InMemoryOutbox<>(memesDatabase, topics);
         MemeEvents memeEvents = memeId -> MemeDeleted.of(memeId).ifPresent(deleted ->
@@ -235,7 +233,7 @@ final class ClosureArchitecture {
 
         // ---- comments: the saga's participant and the cascade's hop share the rows, the outbox
         // and the transaction manager, as they share the service
-        FakeTransactions commentsDatabase = architecture.database(COMMENTS);
+        FakeTransactions commentsDatabase = arrangement.database(COMMENTS);
         comments = new FakeCommentRepository(commentsDatabase);
         FakeCommentVotes commentVotes = new FakeCommentVotes(commentsDatabase);
         InMemoryOutbox<Post> commentsOutbox = new InMemoryOutbox<>(commentsDatabase, topics);
@@ -252,7 +250,7 @@ final class ClosureArchitecture {
         consume(COMMENTS, MEMES_EVENTS, post -> memeDeleted(post).ifPresent(threads::handle));
 
         // ---- collections: no outbox and no transaction, so every write commits alone
-        collections = new FakeCollectionRepository(architecture.database(COLLECTIONS));
+        collections = new FakeCollectionRepository(arrangement.database(COLLECTIONS));
         markItems = new MarkUserItemsForErasure(collections, CLOCK);
         purgeItems = new PurgeUserItems(collections);
         collectionsParticipant = new CollectionsClosureParticipant(markItems,
@@ -304,8 +302,8 @@ final class ClosureArchitecture {
         return broker;
     }
 
-    Architecture architecture() {
-        return architecture;
+    Arrangement arrangement() {
+        return arrangement;
     }
 
     /** Every time a consumer threw, in order. Nothing here injects a failure, so each one is the code's. */

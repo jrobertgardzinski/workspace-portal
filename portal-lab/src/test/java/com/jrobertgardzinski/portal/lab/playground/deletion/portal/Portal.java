@@ -30,7 +30,7 @@ import java.util.stream.Stream;
 /** The BCs put together. Every difference between the architectures is a switch in this class. */
 public class Portal {
     private final Architecture architecture;
-    private final InMemoryBroker<Object> broker = new InMemoryBroker<>(event -> "deletions");
+    private final InMemoryBroker<Object> broker = new InMemoryBroker<>();
     public final Accounts accounts;
     public final Memes memes;
     public final Comments comments;
@@ -51,7 +51,7 @@ public class Portal {
         Process offboardingProcess = new Process();
         offboarding = new Offboarding(offboardingProcess, Set.of(Memes.NAME, Comments.NAME, SavedItems.NAME),
                 publisherIn(offboardingProcess));
-        broker.subscribe(Object.class, message -> react(message.payload()));
+        broker.subscribe(Object.class, this::react);
     }
 
     private Process processFor(Content content, Process monolith) {

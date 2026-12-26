@@ -5,11 +5,9 @@ import com.jrobertgardzinski.collections.deletion.CollectionsDeletionParticipant
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
-import com.jrobertgardzinski.orchestration.test.AnyBroker.Delivery;
-import com.jrobertgardzinski.orchestration.test.AnyBroker.Message;
-import com.jrobertgardzinski.orchestration.test.AnyBroker.Order;
-import com.jrobertgardzinski.orchestration.test.Architecture;
-import com.jrobertgardzinski.orchestration.test.Architecture.DistributedTransaction;
+import com.jrobertgardzinski.portal.closure.AnyBroker.Message;
+import com.jrobertgardzinski.portal.closure.AnyBroker.Order;
+import com.jrobertgardzinski.portal.closure.Arrangement.DistributedTransaction;
 import com.jrobertgardzinski.portal.world.ContentIds;
 import com.jrobertgardzinski.portal.world.Identities;
 import org.junit.jupiter.api.DisplayName;
@@ -57,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>identity heard {@code PORTAL_CONTENT_PURGED} at least once and {@code PORTAL_PURGE_FAILED}
  *       never;</li>
  *   <li>no message was given up on, and no consumer threw — above all no
- *       {@link DistributedTransaction}, which is the architecture refusing work one transaction would
+ *       {@link DistributedTransaction}, which is the arrangement refusing work one transaction would
  *       have had to take back in two databases.</li>
  * </ul>
  *
@@ -65,7 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * three replays exactly that run.
  *
  * <p>{@link #one_transaction_over_every_part()} is the control. A green matrix proves nothing about
- * a simulation that could not have gone red, so the same architectures are shown refusing what they
+ * a simulation that could not have gone red, so the same arrangements are shown refusing what they
  * should refuse.
  */
 class ClosureUnderEveryArrangementTest {
@@ -88,20 +86,18 @@ class ClosureUnderEveryArrangementTest {
 
     /** The contracts the saga is asked to survive: the weakest a broker could keep and still be one. */
     enum Contract {
-        AT_LEAST_ONCE_PER_KEY(Delivery.AT_LEAST_ONCE, Order.PER_KEY),
-        AT_LEAST_ONCE_NO_ORDER(Delivery.AT_LEAST_ONCE, Order.NONE);
+        AT_LEAST_ONCE_PER_KEY(Order.PER_KEY),
+        AT_LEAST_ONCE_NO_ORDER(Order.NONE);
 
-        final Delivery delivery;
         final Order order;
 
-        Contract(Delivery delivery, Order order) {
-            this.delivery = delivery;
+        Contract(Order order) {
             this.order = order;
         }
     }
 
     static Stream<Arguments> everyArrangementUnderEveryContract() {
-        return Architecture.everyArrangement(PARTS).map(Architecture::toString).flatMap(arrangement ->
+        return Arrangement.everyOf(PARTS).map(Arrangement::toString).flatMap(arrangement ->
                 Stream.of(Contract.values()).map(contract -> Arguments.of(arrangement, contract)));
     }
 
@@ -162,22 +158,22 @@ class ClosureUnderEveryArrangementTest {
     void one_transaction_over_every_part() {
         List<String> every = new ArrayList<>();
         List<String> holds = new ArrayList<>();
-        Architecture.everyArrangement(PARTS).forEach(architecture -> {
-            every.add(architecture.toString());
-            ClosureArchitecture world = new ClosureArchitecture(architecture, Delivery.AT_LEAST_ONCE, Order.PER_KEY);
+        Arrangement.everyOf(PARTS).forEach(arrangement -> {
+            every.add(arrangement.toString());
+            ClosureArchitecture world = new ClosureArchitecture(arrangement, Order.PER_KEY);
             seed(world);
             try {
-                architecture.runner(MEMES).run(new ErasedInOneTransaction(world), LEAVER);
-                holds.add(architecture.toString());
+                arrangement.runner(MEMES).run(new ErasedInOneTransaction(world), LEAVER);
+                holds.add(arrangement.toString());
                 assertTrue(world.memes.activeOf(LEAVER).isEmpty() && world.comments.activeOf(LEAVER).isEmpty()
-                        && world.collections.activeOf(LEAVER).isEmpty(), architecture + ": it committed and left the leaver's content");
+                        && world.collections.activeOf(LEAVER).isEmpty(), arrangement + ": it committed and left the leaver's content");
             } catch (DistributedTransaction refused) {
                 // refused, and the part that wrote first took its writes back: nothing is half-done
-                assertEquals(2, world.memes.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
-                assertEquals(2, world.comments.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
-                assertEquals(1, world.collections.activeOf(LEAVER).size(), architecture + ": " + refused.getMessage());
+                assertEquals(2, world.memes.activeOf(LEAVER).size(), arrangement + ": " + refused.getMessage());
+                assertEquals(2, world.comments.activeOf(LEAVER).size(), arrangement + ": " + refused.getMessage());
+                assertEquals(1, world.collections.activeOf(LEAVER).size(), arrangement + ": " + refused.getMessage());
                 assertTrue(world.memes.pendingOf(LEAVER).isEmpty() && world.comments.pendingOf(LEAVER).isEmpty()
-                        && world.collections.pendingOf(LEAVER).isEmpty(), architecture + ": a refused transaction left a mark");
+                        && world.collections.pendingOf(LEAVER).isEmpty(), arrangement + ": a refused transaction left a mark");
             }
         });
 
@@ -191,7 +187,7 @@ class ClosureUnderEveryArrangementTest {
      * of {@link #the_promise_holds} prints the three arguments that repeat it.
      */
     static ClosureArchitecture run(String arrangement, Contract contract, long seed) {
-        ClosureArchitecture world = new ClosureArchitecture(arrangement(arrangement), contract.delivery, contract.order);
+        ClosureArchitecture world = new ClosureArchitecture(arrangement(arrangement), contract.order);
         seed(world);
         world.identityClosesTheAccountOf(LEAVER_EMAIL, LEAVER);
         world.broker().deliverAll(seed);
@@ -298,9 +294,9 @@ class ClosureUnderEveryArrangementTest {
         });
     }
 
-    private static Architecture arrangement(String name) {
-        return Architecture.everyArrangement(PARTS)
-                .filter(architecture -> architecture.toString().equals(name))
+    private static Arrangement arrangement(String name) {
+        return Arrangement.everyOf(PARTS)
+                .filter(arrangement -> arrangement.toString().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no arrangement of " + List.of(PARTS) + " is " + name));
     }
