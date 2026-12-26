@@ -120,11 +120,13 @@ class PurgeUserContentTest {
         memes.put("leavers-meme", new Meme("leavers-meme", LEAVER, "png", new byte[]{1}));
         contentIndex.put("leavers-content", "leavers-meme");
         memeVotes.put("leavers-meme", new HashMap<>(Map.of("somebody-else@example.com", VoteDirection.UP)));
+        tagIndex.put("leavers-meme", java.util.Set.of(com.jrobertgardzinski.memes.tags.Tag.of("cats")));
 
         markThenErase(LEAVER, Optional.empty());
 
         assertTrue(memes.isEmpty());
         assertTrue(memeVotes.isEmpty());
+        assertTrue(tagIndex.isEmpty());
         assertTrue(contentIndex.isEmpty()); // identical re-uploads must not dedup into a ghost
         assertEquals(List.of("leavers-meme"), announcedDeletions); // comments service drops the thread
     }

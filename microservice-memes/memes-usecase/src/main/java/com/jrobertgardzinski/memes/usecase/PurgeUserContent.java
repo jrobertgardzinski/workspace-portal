@@ -51,9 +51,7 @@ public class PurgeUserContent {
     private final MemeRepository memeRepository;
     private final MemeErasure erasure;
     private final VoteRepository voteRepository;
-    private final MemeContentIndex contentIndex;
-    private final TagRepository tagRepository;
-    private final MemeEvents memeEvents;
+    private final MemeTeardown teardown;
     private final PurgePolicyOverride override;
     private final PurgeRule defaultRule;
 
@@ -64,9 +62,7 @@ public class PurgeUserContent {
         this.memeRepository = memeRepository;
         this.erasure = erasure;
         this.voteRepository = voteRepository;
-        this.contentIndex = contentIndex;
-        this.tagRepository = tagRepository;
-        this.memeEvents = memeEvents;
+        this.teardown = new MemeTeardown(memeRepository, voteRepository, contentIndex, tagRepository, memeEvents);
         this.override = override;
         this.defaultRule = defaultRule;
     }
@@ -88,15 +84,11 @@ public class PurgeUserContent {
                 // hold it in the backlog alarm for ever.
                 erasure.store(meme.restore());
             } else {
-                voteRepository.purgeMeme(meme.id());
-                contentIndex.remove(meme.id());
-                tagRepository.removeMeme(meme.id());
-                // >>> THE PIVOT <<< the row goes, and with it the image in object storage. Past
-                // this call the saga has nothing to compensate with and nothing to offer but
-                // retrying (JdbcMemeRepository.deleteById makes the blob delete durable for exactly
-                // that reason). Nothing above this line has destroyed anything.
-                memeRepository.deleteById(meme.id());
-                memeEvents.memeDeleted(meme.id());
+                // >>> THE PIVOT <<< the teardown takes the row, and with it the image in object
+                // storage. Past this call the saga has nothing to compensate with and nothing to
+                // offer but retrying (JdbcMemeRepository.deleteById makes the blob delete durable
+                // for exactly that reason). Nothing above this line has destroyed any content.
+                teardown.execute(meme.id());
             }
         }
     }

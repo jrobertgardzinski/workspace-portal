@@ -22,18 +22,12 @@ public class DeleteMeme {
     public record Result(Status status) {}
 
     private final MemeRepository memes;
-    private final VoteRepository votes;
-    private final MemeContentIndex contentIndex;
-    private final TagRepository tags;
-    private final MemeEvents memeEvents;
+    private final MemeTeardown teardown;
 
     public DeleteMeme(MemeRepository memes, VoteRepository votes, MemeContentIndex contentIndex,
                       TagRepository tags, MemeEvents memeEvents) {
         this.memes = memes;
-        this.votes = votes;
-        this.contentIndex = contentIndex;
-        this.tags = tags;
-        this.memeEvents = memeEvents;
+        this.teardown = new MemeTeardown(memes, votes, contentIndex, tags, memeEvents);
     }
 
     public Result execute(String memeId) {
@@ -46,11 +40,7 @@ public class DeleteMeme {
         if (meme.isEmpty()) {
             return new Result(Status.NO_SUCH_MEME);
         }
-        votes.purgeMeme(memeId);
-        contentIndex.remove(memeId);
-        tags.removeMeme(memeId);
-        memes.deleteById(memeId);
-        memeEvents.memeDeleted(memeId);
+        teardown.execute(memeId);
         return new Result(Status.DELETED);
     }
 }
