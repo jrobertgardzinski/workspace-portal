@@ -2,30 +2,34 @@
 
 Co zostaje, gdy usunięcie konta, mema albo komentarza zawiedzie w połowie? To samo zdarzenie
 puszczamy w czterech architekturach: w monolicie, w monolicie z osobnymi komentarzami,
-w mikroserwisach i w mikroserwisach z sagą. Działają
-tu prawdziwe przypadki użycia portalu na bazach w pamięci, bez Dockera, Kafki i HTTP.
+w mikroserwisach i w mikroserwisach z sagą. Działa
+tu kod produkcyjny portalu na bazach w pamięci, bez Dockera, Kafki i HTTP.
 
 ## Od czego zacząć
 
 - [`AccountDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/AccountDeletionTest.java): Anna usuwa konto.
 - [`MemeDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/MemeDeletionTest.java): Anna usuwa mema, który Bob skomentował i zapisał.
-- [`CommentDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/CommentDeletionTest.java): Anna usuwa komentarz, który Bob zapisał.
+  To samo z omówieniem: [`docs/meme-deletion.adoc`](docs/meme-deletion.adoc).
+- [`CommentDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/CommentDeletionTest.java): Anna usuwa komentarz, który Bob zapisał, sam albo razem z kontem.
 
 Wszystkie różnice między architekturami są w [`portal/Portal.java`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/portal/Portal.java).
-Pakiet `bc` to po jednej klasie na kontekst.
+Pakiet `bc` to po jednej klasie na kontekst i kilka pomocniczych.
 
-Sagą usunięcia konta kieruje kod produkcyjny: scenariusze z `offboarding-orchestration`
-i `security-orchestration`. Poligon tylko dostarcza im wiadomości.
+Saga usunięcia konta to kod produkcyjny: decyzje (`offboarding-orchestration`, `security-orchestration`)
+i to, co robią z treścią memy, komentarze i zapisane (`*_account-closure`). Atrapami są tylko bazy
+i dostarczanie wiadomości. Własne są tu warianty bez sagi, bo w produkcji ich nie ma.
 
 ## Uruchamianie
 
-Z katalogu `portal-lab`:
+Z katalogu `portal`:
 
 ```bash
-../mvnw clean install   # testy, a po nich docs/*.adoc -> target/docs/*.html
+./mvnw install -DskipTests -pl portal-lab -am   # świeże jary modułów, z których poligon korzysta
+./mvnw clean verify -pl portal-lab              # testy, a po nich docs/*.adoc -> target/docs/*.html
 ```
 
-Gdy zmieniło się coś w innych modułach, z katalogu `portal`: `./mvnw clean install -pl portal-lab -am`.
+Bez pierwszej komendy poligon testuje to, co ostatnio trafiło do `~/.m2`. Po zmianie w `shared` trzeba
+tak samo zainstalować moduły stamtąd.
 
 ## Czego tu nie ma
 

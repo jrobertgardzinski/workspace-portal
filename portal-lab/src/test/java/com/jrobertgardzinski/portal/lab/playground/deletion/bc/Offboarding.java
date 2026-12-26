@@ -1,5 +1,6 @@
 package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
+import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.identity.UserId;
 import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.offboarding.domain.FakeSagaStore;
@@ -15,10 +16,7 @@ import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.Accou
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.DestroyContent;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.HideContent;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.RestoreContent;
 
 import java.time.Clock;
 import java.util.Optional;
@@ -66,17 +64,17 @@ public class Offboarding {
 
         @Override
         public void commandMark(UUID sagaId, UUID leaver, String policy, String initiatedBy) {
-            publish.accept(new HideContent(sagaId, new UserId(leaver)));
+            publish.accept(ContentService.command(ClosureMessages.PURGE_USER_CONTENT, sagaId, new UserId(leaver)));
         }
 
         @Override
         public void commandErase(UUID sagaId, UUID leaver, String policy, String initiatedBy) {
-            publish.accept(new DestroyContent(new UserId(leaver)));
+            publish.accept(ContentService.command(ClosureMessages.ERASE_USER_CONTENT, sagaId, new UserId(leaver)));
         }
 
         @Override
         public void commandRestore(UUID sagaId, UUID leaver) {
-            publish.accept(new RestoreContent(new UserId(leaver)));
+            publish.accept(ContentService.command(ClosureMessages.RESTORE_USER_CONTENT, sagaId, new UserId(leaver)));
         }
 
         @Override

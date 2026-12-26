@@ -32,8 +32,8 @@ Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
 | *Komentarze zawodzą*
 | zostaje wszystko
 | zostaje wszystko
-| *przepada zapisany komentarz*, reszta zostaje
-| mem znika od razu, reszta po ponownym dostarczeniu zdarzenia
+| zostaje mem i komentarz, *zapisane przepadły*
+| mem i zapisany mem znikają od razu, komentarz po ponownym dostarczeniu zdarzenia
 |===
 
 Warianty bez sagi istnieją tylko tutaj, żeby pokazać, co się psuje.
@@ -75,20 +75,22 @@ nie usłyszał.
 
 == Komentarze zawodzą
 
-Teraz pada transakcja komentarzy.
+Teraz pada transakcja komentarzy. W zwykłym monolicie to ta sama transakcja co memów, więc nic nowego
+się tam nie dzieje: cofa się wszystko.
 
 [source,java,indent=0]
 ----
 include::{test}[tag=comments-failing]
 ----
 
-Monolit czeka na odpowiedź komentarzy przed własnym zatwierdzeniem. Gdy zawiodą, cofa wszystko.
+Monolit z osobnymi komentarzami czeka na ich odpowiedź przed własnym zatwierdzeniem. Gdy zawiodą,
+cofa wszystko.
 
-W mikroserwisach bez sagi komentarze zdążyły powiadomić zapisane, a te zatwierdziły swoją transakcję jako pierwsze.
-Mem i komentarz wracają, ale Bob nie ma już zapisanego komentarza.
+W mikroserwisach bez sagi zapisane zatwierdziły swoje transakcje, zanim komentarze zawiodły.
+Mem i komentarz wracają, ale z listy Boba zniknęły oba.
 
-Z sagą Anna nie czeka na komentarze. Jej mema już nie ma, a zdarzenie zostaje w kolejce i przychodzi
-ponownie.
+Z sagą Anna nie czeka na komentarze. Jej mema już nie ma, zniknął też z listy Boba, a do komentarzy zdarzenie
+przychodzi ponownie.
 
 == Dlaczego choreografia
 

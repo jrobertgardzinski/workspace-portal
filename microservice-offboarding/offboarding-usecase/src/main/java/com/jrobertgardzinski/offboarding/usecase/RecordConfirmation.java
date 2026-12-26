@@ -12,7 +12,7 @@ import java.util.UUID;
  * One content participant confirmed its purge — addressed by the saga id it echoes from the
  * command, or by email for confirmations predating the field. Answers where the confirmation
  * landed: nothing at all for a stray, otherwise the saga and whether THIS confirmation was the
- * last required one (the caller then commands the erasure and announces the portal purged).
+ * last required one (the caller then tells identity that the account may go).
  * Duplicates change nothing. The configured participant set is only the
  * fallback quorum — a saga that recorded its own at start is judged against that one.
  */

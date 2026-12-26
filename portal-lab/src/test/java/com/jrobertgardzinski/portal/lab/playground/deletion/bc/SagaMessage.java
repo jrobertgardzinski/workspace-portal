@@ -4,12 +4,13 @@ import com.jrobertgardzinski.identity.UserId;
 
 import java.util.UUID;
 
-/** What the account deletion saga says and hears. The leaver is the user whose account goes. */
+/**
+ * What the account deletion saga says and hears, besides its commands to the content services:
+ * those are production's ClosureCommand. The leaver is the user whose account goes.
+ */
 public sealed interface SagaMessage {
 
     record AccountDeletionRequested(UUID accountsSagaId, UserId leaver, String email) implements SagaMessage {}
-
-    record HideContent(UUID sagaId, UserId leaver) implements SagaMessage {}
 
     record ContentHidden(UUID sagaId, UserId leaver, String participant) implements SagaMessage {}
 
@@ -19,8 +20,4 @@ public sealed interface SagaMessage {
     record AccountGone(UUID sagaId) implements SagaMessage {}
 
     record AccountStays(UUID sagaId) implements SagaMessage {}
-
-    record DestroyContent(UserId leaver) implements SagaMessage {}
-
-    record RestoreContent(UserId leaver) implements SagaMessage {}
 }

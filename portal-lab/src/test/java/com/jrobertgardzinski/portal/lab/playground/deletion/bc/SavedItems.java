@@ -1,5 +1,8 @@
 package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
+import com.jrobertgardzinski.closure.ClosureCommand;
+import com.jrobertgardzinski.closure.ClosureOutcome;
+import com.jrobertgardzinski.collections.closure.CollectionsClosureParticipant;
 import com.jrobertgardzinski.collections.deletion.CollectionsDeletionParticipant;
 import com.jrobertgardzinski.collections.domain.FakeCollectionRepository;
 import com.jrobertgardzinski.collections.domain.ItemRef;
@@ -10,27 +13,33 @@ import com.jrobertgardzinski.collections.usecase.RestoreUserItems;
 import com.jrobertgardzinski.deletion.CommentsDeleted;
 import com.jrobertgardzinski.deletion.MemeDeleted;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.observation.Observations;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
 
 import java.time.Clock;
 import java.util.UUID;
+import java.util.function.Consumer;
 
-/** The user-collections BC: the real use cases on fake ports. */
+/** The user-collections BC: production's classes on fake ports. */
 public class SavedItems extends ContentService {
+    public static final String NAME = "collections";
     private static final String LIST = "favourites";
 
     private final FakeCollectionRepository repository;
-    private final MarkUserItemsForErasure hide;
-    private final RestoreUserItems restore;
-    private final PurgeUserItems destroy;
-    private final CollectionsDeletionParticipant cascade;
+    private final CollectionsClosureParticipant accountDeletion;
+    private final CollectionsDeletionParticipant memeDeletion;
+    private final Consumer<Object> publish;
 
-    public SavedItems(Process process) {
+    public SavedItems(Process process, Consumer<Object> publish) {
         super(process);
+        this.publish = publish;
         repository = new FakeCollectionRepository(process.database);
-        hide = new MarkUserItemsForErasure(repository, Clock.systemUTC());
-        restore = new RestoreUserItems(repository);
-        destroy = new PurgeUserItems(repository);
-        cascade = new CollectionsDeletionParticipant(new PurgeDeletedItem(repository));
+        accountDeletion = new CollectionsClosureParticipant(
+                new MarkUserItemsForErasure(repository, Clock.systemUTC()),
+                new RestoreUserItems(repository),
+                new PurgeUserItems(repository),
+                Observations.silent());
+        memeDeletion = new CollectionsDeletionParticipant(new PurgeDeletedItem(repository));
     }
 
     @Override
@@ -49,12 +58,20 @@ public class SavedItems extends ContentService {
 
     /** The meme is gone, so nobody's list points at it. */
     public void on(MemeDeleted event) {
-        cascade.handle(event);
+        memeDeletion.handle(event);
+    }
+
+    /** Production's class leaves the confirmation to whoever called it, so it is published here. */
+    @Override
+    public void on(ClosureCommand command) {
+        if (accountDeletion.handle(command) instanceof ClosureOutcome.Reserved) {
+            publish.accept(new ContentHidden(UUID.fromString(command.sagaId()), command.userId(), NAME));
+        }
     }
 
     /** The comments are gone, so nobody's list points at them. */
     public void on(CommentsDeleted event) {
-        cascade.handle(event);
+        memeDeletion.handle(event);
     }
 
     public boolean hasMeme(String memeId, UserId who) {
@@ -81,20 +98,5 @@ public class SavedItems extends ContentService {
     @Override
     public boolean hasHidden(UserId author) {
         return !repository.pendingOf(author).isEmpty();
-    }
-
-    @Override
-    protected void hiding(UserId leaver) {
-        hide.execute(leaver);
-    }
-
-    @Override
-    protected void restoring(UserId leaver) {
-        restore.execute(leaver);
-    }
-
-    @Override
-    protected void destroying(UserId leaver) {
-        destroy.execute(leaver);
     }
 }

@@ -56,6 +56,7 @@ class AccountDeletionTest {
     void failed_account_deletion() {
         portal.accounts.breakDeletion();
         anna_deletes_her_account_in_vain();
+        portal.deliverEvents();
 
         assertTrue(portal.accounts.exists(ANNA));
         assertEquals(switch (architecture) {
@@ -69,6 +70,7 @@ class AccountDeletionTest {
     @Test
     void successful_account_deletion() {
         portal.deleteAccount(ANNA);
+        portal.deliverEvents();
 
         assertFalse(portal.accounts.exists(ANNA));
         assertEquals(NOTHING, portal.visibleContentOf(anna));
@@ -79,7 +81,7 @@ class AccountDeletionTest {
         switch (architecture) {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES ->
                     assertThrows(InjectedFailure.class, () -> portal.deleteAccount(ANNA));
-            case MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA); // she asked and left; the saga handles the failure
+            case MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA); // she only asks; the failure comes later, and the saga handles it
         }
     }
 

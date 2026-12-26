@@ -19,9 +19,7 @@ import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionT
 import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.SAVED_COMMENT;
 import static com.jrobertgardzinski.portal.lab.playground.deletion.MemeDeletionTest.Trace.SAVED_MEME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Anna deletes her meme, in every architecture. Bob commented on it and saved both the meme and his
@@ -41,6 +39,7 @@ class MemeDeletionTest {
     Architecture architecture;
 
     Portal portal;
+    UserId anna;
     UserId bob;
     String meme;
     String comment;
@@ -49,7 +48,7 @@ class MemeDeletionTest {
     @BeforeEach
     void anna_posted_a_meme_and_bob_commented_and_saved() {
         portal = new Portal(architecture);
-        UserId anna = portal.accounts.register(Email.of("anna@example.com"));
+        anna = portal.accounts.register(Email.of("anna@example.com"));
         bob = portal.accounts.register(Email.of("bob@example.com"));
         meme = portal.memes.publish(anna);
         comment = portal.comments.write(meme, bob);
@@ -62,7 +61,7 @@ class MemeDeletionTest {
     @Test
     void failed_meme_deletion() {
         portal.memes.process.database.failBeforeCommit();
-        assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
+        assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme, anna));
         portal.deliverEvents();
 
         assertEquals(switch (architecture) {
@@ -78,7 +77,7 @@ class MemeDeletionTest {
     // tag::successful[]
     @Test
     void successful_meme_deletion() {
-        portal.memes.deleteMeme(meme);
+        portal.memes.deleteMeme(meme, anna);
         portal.deliverEvents();
 
         assertEquals(NOTHING, whatIsLeft());
@@ -88,24 +87,23 @@ class MemeDeletionTest {
     // tag::comments-failing[]
     @Test
     void meme_deletion_while_comments_are_failing() {
-        portal.comments.process.database.failBeforeCommit();
+        portal.comments.process.database.failBeforeCommit(); // in the monolith this is everybody's transaction
 
         switch (architecture) {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS -> {
-                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
+                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme, anna));
                 assertEquals(EVERYTHING, whatIsLeft());
             }
-            // the meme and the comment come back, but the saved items had already committed
+            // the meme and the comment come back, but Bob's saved items had already committed
             case MICROSERVICES -> {
-                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme));
-                assertEquals(Set.of(Trace.MEME, Trace.BOBS_COMMENT, Trace.SAVED_MEME), whatIsLeft());
+                assertThrows(InjectedFailure.class, () -> portal.memes.deleteMeme(meme, anna));
+                assertEquals(Set.of(MEME, BOBS_COMMENT), whatIsLeft());
             }
             // Anna's meme goes at once; the event waits until the comments can take it
             case MICROSERVICES_WITH_SAGA -> {
-                portal.memes.deleteMeme(meme);
+                portal.memes.deleteMeme(meme, anna);
                 assertThrows(InjectedFailure.class, portal::deliverEvents);
-                assertFalse(portal.memes.has(meme));
-                assertTrue(portal.comments.has(comment));
+                assertEquals(Set.of(BOBS_COMMENT, SAVED_COMMENT), whatIsLeft());
 
                 portal.deliverEvents(); // delivered again, and this time the comments work
                 assertEquals(NOTHING, whatIsLeft());

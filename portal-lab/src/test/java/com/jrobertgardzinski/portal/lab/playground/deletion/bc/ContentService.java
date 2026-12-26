@@ -1,8 +1,14 @@
 package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
+import com.jrobertgardzinski.closure.ClosureCommand;
+import com.jrobertgardzinski.closure.ClosureInitiator;
+import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.identity.UserId;
 
-/** What the memes, the comments and the saved items have in common: each step is a transaction in their own process. */
+import java.util.Optional;
+import java.util.UUID;
+
+/** What the memes, the comments and the saved items have in common: a part in the deletion of an account. */
 public abstract class ContentService {
     public final Process process;
 
@@ -10,23 +16,20 @@ public abstract class ContentService {
         this.process = process;
     }
 
-    public void hide(UserId leaver) {
-        process.inTransaction(() -> hiding(leaver));
-    }
+    /** Hide, destroy or restore the leaver's content. Production's own class carries it out. */
+    public abstract void on(ClosureCommand command);
 
-    public void restore(UserId leaver) {
-        process.inTransaction(() -> restoring(leaver));
-    }
-
-    public void destroyHidden(UserId leaver) {
-        process.inTransaction(() -> destroying(leaver));
-    }
-
+    /** Without a saga: the same two commands at once, in one transaction. */
     public void delete(UserId leaver) {
+        UUID noSaga = UUID.randomUUID();
         process.inTransaction(() -> {
-            hiding(leaver); // the use cases destroy only what was hidden first
-            destroying(leaver);
+            on(command(ClosureMessages.PURGE_USER_CONTENT, noSaga, leaver));
+            on(command(ClosureMessages.ERASE_USER_CONTENT, noSaga, leaver));
         });
+    }
+
+    static ClosureCommand command(String type, UUID sagaId, UserId leaver) {
+        return new ClosureCommand(type, sagaId.toString(), leaver, ClosureInitiator.SELF.wire(), Optional.empty());
     }
 
     public abstract void post(UserId author);
@@ -34,10 +37,4 @@ public abstract class ContentService {
     public abstract boolean hasVisible(UserId author);
 
     public abstract boolean hasHidden(UserId author);
-
-    protected abstract void hiding(UserId leaver);
-
-    protected abstract void restoring(UserId leaver);
-
-    protected abstract void destroying(UserId leaver);
 }

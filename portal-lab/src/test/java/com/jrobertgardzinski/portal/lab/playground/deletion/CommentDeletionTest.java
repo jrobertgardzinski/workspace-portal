@@ -14,13 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Anna deletes her comment, which Bob saved. Unlike the deletion of a meme or an account, this one
- * tells nobody, as microservice-comments' README says, so no architecture cleans Bob's list. This
- * test states what happens today; should the deletion be announced one day, it goes red.
+ * Anna deletes her comment, which Bob saved. When it goes together with her account, Bob's list
+ * is cleaned. When she deletes just the comment, nobody is told, as microservice-comments' README
+ * says, so in every architecture his list points at nothing.
  */
 @ParameterizedClass
 @EnumSource
 class CommentDeletionTest {
+
+    static final Email ANNA = Email.of("anna@example.com");
 
     @Parameter
     Architecture architecture;
@@ -34,7 +36,7 @@ class CommentDeletionTest {
     @BeforeEach
     void anna_commented_and_bob_saved_the_comment() {
         portal = new Portal(architecture);
-        anna = portal.accounts.register(Email.of("anna@example.com"));
+        anna = portal.accounts.register(ANNA);
         bob = portal.accounts.register(Email.of("bob@example.com"));
         meme = portal.memes.publish(bob);
         comment = portal.comments.write(meme, anna);
@@ -48,5 +50,14 @@ class CommentDeletionTest {
 
         assertFalse(portal.comments.has(comment));
         assertTrue(portal.savedItems.hasComment(comment, bob)); // it points at nothing
+    }
+
+    @Test
+    void account_deletion_leaves_no_dead_reference() {
+        portal.deleteAccount(ANNA);
+        portal.deliverEvents();
+
+        assertFalse(portal.comments.has(comment));
+        assertFalse(portal.savedItems.hasComment(comment, bob));
     }
 }

@@ -1,43 +1,51 @@
 package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
 
+import com.jrobertgardzinski.closure.ClosureCommand;
 import com.jrobertgardzinski.deletion.MemeDeleted;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.memes.closure.MemesClosureParticipant;
 import com.jrobertgardzinski.memes.domain.FakeMemeRepository;
 import com.jrobertgardzinski.memes.domain.FakePurgePolicyOverride;
 import com.jrobertgardzinski.memes.domain.FakeVoteRepository;
 import com.jrobertgardzinski.memes.domain.MemeEvents;
+import com.jrobertgardzinski.memes.orchestration.TakeMemeDown;
 import com.jrobertgardzinski.memes.usecase.DeleteMeme;
 import com.jrobertgardzinski.memes.usecase.MarkUserContentForErasure;
 import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
+import com.jrobertgardzinski.observation.Observations;
+import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
 import com.jrobertgardzinski.purge.PurgeRule;
 
 import java.time.Clock;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** The memes BC: the real use cases on fake ports. */
+/** The memes BC: production's classes on fake ports. */
 public class Memes extends ContentService {
+    public static final String NAME = "memes";
+
     private final FakeMemeRepository repository;
-    private final MarkUserContentForErasure hide;
-    private final RestoreUserContent restore;
-    private final PurgeUserContent destroy;
-    private final DeleteMeme deleteMeme;
+    private final MemesClosureParticipant accountDeletion;
+    private final TakeMemeDown takeMemeDown;
 
     public Memes(Process process, Consumer<Object> publish) {
         super(process);
         var database = process.database;
         repository = new FakeMemeRepository(database);
-        hide = new MarkUserContentForErasure(repository, Clock.systemUTC());
-        restore = new RestoreUserContent(repository);
         var votes = new FakeVoteRepository(database);
         var index = new TableContentIndex(database);
         var tags = new TableTags(database);
         MemeEvents events = memeId -> publish.accept(MemeDeleted.of(memeId).orElseThrow());
-        destroy = new PurgeUserContent(repository, repository, votes, index, tags, events,
-                new FakePurgePolicyOverride(database), new PurgeRule.Delete());
-        deleteMeme = new DeleteMeme(repository, votes, index, tags, events);
+        accountDeletion = new MemesClosureParticipant(
+                new MarkUserContentForErasure(repository, Clock.systemUTC()),
+                new RestoreUserContent(repository),
+                new PurgeUserContent(repository, repository, votes, index, tags, events,
+                        new FakePurgePolicyOverride(database), new PurgeRule.Delete()),
+                (sagaId, leaver, howMany) -> publish.accept(new ContentHidden(UUID.fromString(sagaId), leaver, NAME)),
+                Observations.silent(), database);
+        takeMemeDown = new TakeMemeDown(repository, new DeleteMeme(repository, votes, index, tags, events));
     }
 
     @Override
@@ -51,8 +59,13 @@ public class Memes extends ContentService {
         return memeId;
     }
 
-    public void deleteMeme(String memeId) {
-        process.inTransaction(() -> deleteMeme.execute(memeId));
+    public void deleteMeme(String memeId, UserId author) {
+        new OrchestrationRunner(process.database).run(takeMemeDown, new TakeMemeDown.Input(memeId, author, false));
+    }
+
+    @Override
+    public void on(ClosureCommand command) {
+        accountDeletion.handle(command);
     }
 
     public boolean has(String memeId) {
@@ -67,20 +80,5 @@ public class Memes extends ContentService {
     @Override
     public boolean hasHidden(UserId author) {
         return !repository.pendingOf(author).isEmpty();
-    }
-
-    @Override
-    protected void hiding(UserId leaver) {
-        hide.execute(leaver);
-    }
-
-    @Override
-    protected void restoring(UserId leaver) {
-        restore.execute(leaver);
-    }
-
-    @Override
-    protected void destroying(UserId leaver) {
-        destroy.execute(leaver, Optional.empty());
     }
 }
