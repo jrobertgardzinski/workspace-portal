@@ -1,9 +1,10 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.content;
 
 import com.jrobertgardzinski.closure.ClosureCommand;
 import com.jrobertgardzinski.closure.ClosureInitiator;
 import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -28,7 +29,7 @@ public abstract class ContentService {
         });
     }
 
-    static ClosureCommand command(String type, UUID sagaId, UserId leaver) {
+    public static ClosureCommand command(String type, UUID sagaId, UserId leaver) {
         return new ClosureCommand(type, sagaId.toString(), leaver, ClosureInitiator.SELF.wire(), Optional.empty());
     }
 

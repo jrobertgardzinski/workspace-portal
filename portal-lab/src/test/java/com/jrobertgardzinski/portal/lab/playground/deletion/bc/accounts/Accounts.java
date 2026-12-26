@@ -1,15 +1,16 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.accounts;
 
 import com.jrobertgardzinski.email.domain.Email;
 import com.jrobertgardzinski.identity.UserId;
-import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
+import com.jrobertgardzinski.orchestration.listener.OrchestrationListener;
 import com.jrobertgardzinski.orchestration.test.InMemoryInbox;
 import com.jrobertgardzinski.password.domain.HashedPassword;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountDeletionRequested;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountGone;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountStays;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.EverythingHidden;
 import com.jrobertgardzinski.security.config.account.AccountDeletionConfig;
 import com.jrobertgardzinski.security.domain.entity.User;
 import com.jrobertgardzinski.security.domain.repository.FakeEnrolledFactorRepository;

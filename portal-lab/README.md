@@ -13,7 +13,7 @@ tu kod produkcyjny portalu na bazach w pamięci, bez Dockera, Kafki i HTTP.
 - [`CommentDeletionTest`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/CommentDeletionTest.java): Anna usuwa komentarz, który Bob zapisał, sam albo razem z kontem.
 
 Wszystkie różnice między architekturami są w [`portal/Portal.java`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/portal/Portal.java).
-Pakiet `bc` to po jednej klasie na kontekst i kilka pomocniczych.
+Pakiet `bc`: `accounts` to konta, `content` to memy, komentarze i zapisane, `offboarding` prowadzi sagę.
 
 Saga usunięcia konta to kod produkcyjny: decyzje (`offboarding-orchestration`, `security-orchestration`)
 i to, co robią z treścią memy, komentarze i zapisane (`*_account-closure`). Atrapami są tylko bazy

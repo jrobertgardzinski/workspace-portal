@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.fake;
 
 import com.jrobertgardzinski.memes.domain.MemeContentIndex;
 import com.jrobertgardzinski.orchestration.test.FakeTransactions;

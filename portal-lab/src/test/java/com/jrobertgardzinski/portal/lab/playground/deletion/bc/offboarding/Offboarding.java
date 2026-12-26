@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding;
 
 import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.identity.UserId;
@@ -12,11 +12,13 @@ import com.jrobertgardzinski.offboarding.usecase.DecideByAccountFate;
 import com.jrobertgardzinski.offboarding.usecase.RecordConfirmation;
 import com.jrobertgardzinski.offboarding.usecase.SagaAnnouncer;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountGone;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountStays;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.EverythingHidden;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.ContentService;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountDeletionRequested;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountGone;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.AccountStays;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.ContentHidden;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.EverythingHidden;
 
 import java.time.Clock;
 import java.util.Optional;

@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.content;
 
 import com.jrobertgardzinski.closure.ClosureCommand;
 import com.jrobertgardzinski.deletion.MemeDeleted;
@@ -15,7 +15,10 @@ import com.jrobertgardzinski.memes.usecase.PurgeUserContent;
 import com.jrobertgardzinski.memes.usecase.RestoreUserContent;
 import com.jrobertgardzinski.observation.Observations;
 import com.jrobertgardzinski.orchestration.OrchestrationRunner;
-import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.fake.TableContentIndex;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.content.fake.TableTags;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding.SagaMessage.ContentHidden;
 import com.jrobertgardzinski.purge.PurgeRule;
 
 import java.time.Clock;

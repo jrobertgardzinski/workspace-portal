@@ -1,4 +1,4 @@
-package com.jrobertgardzinski.portal.lab.playground.deletion.bc;
+package com.jrobertgardzinski.portal.lab.playground.deletion.bc.offboarding;
 
 import com.jrobertgardzinski.identity.UserId;
 
