@@ -13,6 +13,9 @@ tu prawdziwe przypadki użycia portalu na bazach w pamięci, bez Dockera, Kafki 
 Wszystkie różnice między architekturami są w [`portal/Portal.java`](src/test/java/com/jrobertgardzinski/portal/lab/playground/deletion/portal/Portal.java).
 Pakiet `bc` to po jednej klasie na kontekst.
 
+Sagą usunięcia konta kieruje kod produkcyjny: scenariusze z `offboarding-orchestration`
+i `security-orchestration`. Poligon tylko dostarcza im wiadomości.
+
 ## Uruchamianie
 
 Z katalogu `portal-lab`:

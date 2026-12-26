@@ -53,7 +53,7 @@ class AccountDeletionTest {
 
     @Test
     void failed_account_deletion() {
-        portal.accounts.process.database.failBeforeCommit();
+        portal.accounts.breakDeletion();
         assertThrows(InjectedFailure.class, () -> portal.deleteAccount(ANNA));
 
         assertTrue(portal.accounts.exists(ANNA));

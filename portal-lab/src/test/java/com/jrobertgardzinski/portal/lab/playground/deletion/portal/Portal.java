@@ -10,7 +10,15 @@ import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Accounts;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Comments;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.ContentService;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Memes;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Offboarding;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.Process;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.AccountDeletionRequested;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentHidden;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.ContentPurged;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.DestroyContent;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.HideContent;
+import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SagaMessage.RestoreContent;
 import com.jrobertgardzinski.portal.lab.playground.deletion.bc.SavedItems;
 
 import java.util.Set;
@@ -27,18 +35,20 @@ public class Portal {
     public final Memes memes;
     public final Comments comments;
     public final SavedItems savedItems;
+    private final Offboarding offboarding;
 
     public Portal(Architecture architecture) {
         this.architecture = architecture;
-        accounts = new Accounts(new Process(), switch (architecture) {
-            case MONOLITH, MICROSERVICES -> leaver -> everyContentService(service -> service.delete(leaver));
-            case MICROSERVICES_WITH_SAGA -> leaver -> everyContentService(service -> service.hide(leaver));
-        });
+        Process accountsProcess = new Process();
+        accounts = new Accounts(accountsProcess,
+                leaver -> everyContentService(service -> service.delete(leaver)), publisherIn(accountsProcess));
         Process memesProcess = processForContent();
         memes = new Memes(memesProcess, publisherIn(memesProcess));
         Process commentsProcess = processForContent();
         comments = new Comments(commentsProcess, publisherIn(commentsProcess));
         savedItems = new SavedItems(processForContent());
+        Process offboardingProcess = new Process();
+        offboarding = new Offboarding(offboardingProcess, namesOf(Content.values()), publisherIn(offboardingProcess));
         broker.subscribe(Object.class, message -> react(message.payload()));
     }
 
@@ -64,7 +74,23 @@ public class Portal {
                 savedItems.on(memeDeleted);
             }
             case CommentsDeleted commentsDeleted -> savedItems.on(commentsDeleted);
+            case SagaMessage sagaMessage -> reactInSaga(sagaMessage);
             default -> throw new IllegalArgumentException("nobody listens to " + event);
+        }
+    }
+
+    /** Who hears what in the account deletion saga. What comes next is production's decision, in Offboarding. */
+    private void reactInSaga(SagaMessage message) {
+        switch (message) {
+            case AccountDeletionRequested request -> offboarding.on(request);
+            case HideContent(var sagaId, var leaver) -> Stream.of(Content.values()).forEach(content -> {
+                serviceOf(content).hide(leaver);
+                broker.enqueue(new ContentHidden(sagaId, leaver, content.name()));
+            });
+            case ContentHidden confirmation -> offboarding.on(confirmation);
+            case DestroyContent(var leaver) -> everyContentService(service -> service.destroyHidden(leaver));
+            case RestoreContent(var leaver) -> everyContentService(service -> service.restore(leaver));
+            case ContentPurged purged -> accounts.on(purged);
         }
     }
 
@@ -75,24 +101,19 @@ public class Portal {
     public void deleteAccount(Email email) {
         switch (architecture) {
             case MONOLITH, MICROSERVICES -> accounts.delete(email);
-            case MICROSERVICES_WITH_SAGA -> deleteAccountWithSaga(email);
+            case MICROSERVICES_WITH_SAGA -> {
+                accounts.requestDeletion(email);
+                deliverEvents();
+            }
         }
-    }
-
-    /** Hide the content, delete the account, and only then destroy what was hidden. */
-    private void deleteAccountWithSaga(Email email) {
-        UserId leaver = accounts.idOf(email);
-        try {
-            accounts.delete(email); // hides the content on its way
-        } catch (RuntimeException accountStays) {
-            everyContentService(service -> service.restore(leaver)); // the compensation
-            throw accountStays;
-        }
-        everyContentService(service -> service.destroyHidden(leaver));
     }
 
     private void everyContentService(Consumer<ContentService> step) {
         Stream.of(Content.values()).map(this::serviceOf).forEach(step);
+    }
+
+    private static Set<String> namesOf(Content[] contents) {
+        return Stream.of(contents).map(Content::name).collect(Collectors.toSet());
     }
 
     private ContentService serviceOf(Content content) {
