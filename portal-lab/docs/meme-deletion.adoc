@@ -1,0 +1,96 @@
+= Usunięcie mema
+:lang: pl
+:toc: left
+:toc-title: Spis treści
+:source-highlighter: rouge
+:webfonts!:
+:test: {playground}/deletion/MemeDeletionTest.java
+
+Anna usuwa swojego mema. Bob go skomentował, a potem zapisał i mema, i swój komentarz.
+Jedna decyzja Anny dotyka więc trzech kontekstów: memów, komentarzy i zapisanych.
+
+Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
+
+== W skrócie
+
+[cols="2,2,3,3"]
+|===
+| | Monolit | Mikroserwisy bez sagi | Mikroserwisy z sagą
+
+| *Wszystko działa*
+| nic nie zostaje
+| nic nie zostaje
+| nic nie zostaje
+
+| *Memy zawodzą*
+| zostaje wszystko
+| zostaje sam mem, *rzeczy Boba przepadły*
+| zostaje wszystko
+
+| *Komentarze zawodzą*
+| zostaje wszystko
+| *przepada zapisany komentarz*, reszta zostaje
+| mem znika od razu, reszta po ponownym dostarczeniu zdarzenia
+|===
+
+Mikroserwisy bez sagi istnieją tylko tutaj, żeby pokazać, co się psuje.
+W produkcji usunięcie mema idzie przez zdarzenia.
+
+== Punkt wyjścia
+
+[source,java,indent=0]
+----
+include::{test}[tag=given]
+----
+
+== Wszystko działa
+
+[source,java,indent=0]
+----
+include::{test}[tag=successful]
+----
+
+Gdy nic nie zawodzi, architektury nie widać. Różnice wychodzą dopiero przy awarii.
+
+== Memy zawodzą
+
+Transakcja memów pada tuż przed zatwierdzeniem.
+
+[source,java,indent=0]
+----
+include::{test}[tag=failed]
+----
+
+Bez sagi memy wołają pozostałe serwisy w trakcie swojej transakcji. Tamte zatwierdzają własne
+transakcje wcześniej i nikt ich już nie cofnie: mem wraca, ale bez komentarza Boba.
+
+Z sagą zdarzenie wychodzi dopiero po zatwierdzeniu. Skoro zatwierdzenia nie było, nikt o niczym
+nie usłyszał.
+
+== Komentarze zawodzą
+
+Teraz pada transakcja komentarzy.
+
+[source,java,indent=0]
+----
+include::{test}[tag=comments-failing]
+----
+
+Bez sagi komentarze zdążyły powiadomić zapisane, a te zatwierdziły swoją transakcję jako pierwsze.
+Mem i komentarz wracają, ale Bob nie ma już zapisanego komentarza.
+
+Z sagą Anna nie czeka na komentarze. Jej mema już nie ma, a zdarzenie zostaje w kolejce i przychodzi
+ponownie.
+
+== Dlaczego choreografia
+
+Usunięciem mema nikt nie kieruje:
+
+. memy ogłaszają `MemeDeleted`,
+. komentarze usuwają wątek i ogłaszają `CommentsDeleted`,
+. zapisane usuwają odnośniki po każdym z tych zdarzeń.
+
+*Punktem bez odwrotu jest zatwierdzenie transakcji memów.* Po nim nie ma już decyzji do podjęcia ani
+niczego do cofania, więc orkiestrator nie miałby co robić. Wystarczy ponawiać aż do skutku.
+
+Ceną jest chwila, w której mema już nie ma, a komentarz Boba jeszcze istnieje.

@@ -37,6 +37,7 @@
         <surefire-plugin.version>3.5.6</surefire-plugin.version>
         <jqwik.version>1.9.3</jqwik.version>
         <enforcer-plugin.version>3.6.3</enforcer-plugin.version>
+        <asciidoctor-plugin.version>3.2.0</asciidoctor-plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -352,6 +353,26 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <!-- docs/*.adoc quote the tests by tag. Run by hand, bound to no phase:
+                     ./mvnw -pl portal-lab asciidoctor:process-asciidoc -->
+                <groupId>org.asciidoctor</groupId>
+                <artifactId>asciidoctor-maven-plugin</artifactId>
+                <version>${asciidoctor-plugin.version}</version>
+                <configuration>
+                    <sourceDirectory>${project.basedir}/docs</sourceDirectory>
+                    <outputDirectory>${project.build.directory}/docs</outputDirectory>
+                    <attributes>
+                        <playground>${project.basedir}/src/test/java/com/jrobertgardzinski/portal/lab/playground</playground>
+                    </attributes>
+                    <logHandler>
+                        <!-- a quote of a test that is gone fails the document -->
+                        <failIf>
+                            <severity>WARN</severity>
+                        </failIf>
+                    </logHandler>
+                </configuration>
             </plugin>
         </plugins>
     </build>

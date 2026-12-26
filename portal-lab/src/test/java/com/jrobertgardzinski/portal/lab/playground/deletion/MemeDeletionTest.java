@@ -45,6 +45,7 @@ class MemeDeletionTest {
     String meme;
     String comment;
 
+    // tag::given[]
     @BeforeEach
     void anna_posted_a_meme_and_bob_commented_and_saved() {
         portal = new Portal(architecture);
@@ -55,7 +56,9 @@ class MemeDeletionTest {
         portal.savedItems.saveMeme(meme, bob);
         portal.savedItems.saveComment(comment, bob);
     }
+    // end::given[]
 
+    // tag::failed[]
     @Test
     void failed_meme_deletion() {
         portal.memes.process.database.failBeforeCommit();
@@ -68,7 +71,9 @@ class MemeDeletionTest {
             case MICROSERVICES_WITH_SAGA -> EVERYTHING; // no commit, so no event: nobody else heard of it
         }, whatIsLeft());
     }
+    // end::failed[]
 
+    // tag::successful[]
     @Test
     void successful_meme_deletion() {
         portal.memes.deleteMeme(meme);
@@ -76,7 +81,9 @@ class MemeDeletionTest {
 
         assertEquals(NOTHING, whatIsLeft());
     }
+    // end::successful[]
 
+    // tag::comments-failing[]
     @Test
     void meme_deletion_while_comments_are_failing() {
         portal.comments.process.database.failBeforeCommit();
@@ -103,6 +110,7 @@ class MemeDeletionTest {
             }
         }
     }
+    // end::comments-failing[]
 
     private Set<Trace> whatIsLeft() {
         Set<Trace> left = EnumSet.noneOf(Trace.class);
