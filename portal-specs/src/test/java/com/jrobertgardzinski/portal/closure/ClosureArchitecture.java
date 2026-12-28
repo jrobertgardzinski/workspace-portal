@@ -108,7 +108,8 @@ import static org.mockito.Mockito.mock;
  *
  * <p>Identity is not simulated beyond its boundary: the test plays it, announcing the closure on
  * its topic ({@link #identityClosesTheAccountOf}), reading the verdicts addressed to it and
- * answering that the account is gone.
+ * answering that the account is gone, or that it stays once the test has said identity cannot
+ * delete it ({@link #identityCannotDeleteTheAccount}).
  */
 final class ClosureArchitecture {
 
@@ -170,6 +171,8 @@ final class ClosureArchitecture {
     private final Broker<Post> topics = this::publish;
     private final List<Failure> failures = new ArrayList<>();
     private final List<JsonNode> toIdentity = new ArrayList<>();
+    /** Whether identity fails to delete the account, and so answers that it stays. */
+    private boolean accountStays;
 
     final FakeSagaStore sagas;
     private final EventsRouter router;
@@ -261,7 +264,7 @@ final class ClosureArchitecture {
         consume(COLLECTIONS, MEMES_EVENTS, post -> memeDeleted(post).ifPresent(pointers::handle));
         consume(COLLECTIONS, COMMENTS_EVENTS, post -> commentsDeleted(post).ifPresent(pointers::handle));
 
-        // ---- identity, played by the test: it listens for the verdict and answers that the account is gone
+        // ---- identity, played by the test: it listens for the verdict and answers what became of the account
         consume(SECURITY, OFFBOARDING_EVENTS, this::identityHears);
     }
 
@@ -282,15 +285,23 @@ final class ClosureArchitecture {
         topics.enqueue(new Post(SECURITY_EVENTS, email, written(fact)));
     }
 
-    /** Everything is hidden, so identity deletes the account and says so, as {@code OutboxClosureAnnouncer} does. */
+    /** From now on identity cannot delete the account: with everything hidden, it answers that the account stays. */
+    void identityCannotDeleteTheAccount() {
+        accountStays = true;
+    }
+
+    /**
+     * Everything is hidden, so identity deletes the account, or cannot, and says which, as
+     * {@code OutboxClosureAnnouncer} does.
+     */
     private void identityHears(Post post) {
         JsonNode verdict = read(post.json());
         toIdentity.add(verdict);
         if (ClosureMessages.PORTAL_CONTENT_PURGED.equals(verdict.path(ClosureMessages.Field.TYPE).asText())) {
             String caseId = verdict.path(ClosureMessages.Field.CASE_ID).asText();
             Map<String, Object> answer = new LinkedHashMap<>();
-            answer.put("id", UUID.nameUUIDFromBytes(("gone:" + caseId).getBytes(StandardCharsets.UTF_8)).toString());
-            answer.put(ClosureMessages.Field.TYPE, ClosureMessages.ACCOUNT_GONE);
+            answer.put("id", UUID.nameUUIDFromBytes(((accountStays ? "stays:" : "gone:") + caseId).getBytes(StandardCharsets.UTF_8)).toString());
+            answer.put(ClosureMessages.Field.TYPE, accountStays ? ClosureMessages.ACCOUNT_STAYS : ClosureMessages.ACCOUNT_GONE);
             answer.put(ClosureMessages.Field.CASE_ID, caseId);
             answer.put("version", 1);
             topics.enqueue(new Post(SECURITY_EVENTS, verdict.path("email").asText(), written(answer)));

@@ -4,6 +4,7 @@ import com.jrobertgardzinski.closure.ClosureMessages;
 import com.jrobertgardzinski.collections.deletion.CollectionsDeletionParticipant;
 import com.jrobertgardzinski.collections.domain.ItemRef;
 import com.jrobertgardzinski.identity.UserId;
+import com.jrobertgardzinski.offboarding.domain.AccountFate;
 import com.jrobertgardzinski.orchestration.AllOrNothing;
 import com.jrobertgardzinski.portal.closure.AnyBroker.Message;
 import com.jrobertgardzinski.portal.closure.AnyBroker.Order;
@@ -61,6 +62,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>A broken promise names its arrangement, its contract and its seed: {@link #run} with those
  * three replays exactly that run.
+ *
+ * <p>{@link #the_account_stays_and_everything_comes_back} asks the same of the saga's other ending.
+ * Identity cannot delete the account, so it answers that the account stays, and the promise turns
+ * round: everything of the leaver's is back and visible, nothing is left hidden, nobody else's
+ * content moved, and the coordinator's one case says the account stays.
  *
  * <p>{@link #one_transaction_over_every_part()} is the control. A green matrix proves nothing about
  * a simulation that could not have gone red, so the same arrangements are shown refusing what they
@@ -132,6 +138,33 @@ class ClosureUnderEveryArrangementTest {
                 + " the adversary never tried the one interleaving the participants' idempotence is for");
     }
 
+    @ParameterizedTest(name = "{0} — {1}")
+    @MethodSource("everyArrangementUnderEveryContract")
+    @DisplayName("identity cannot delete the account: everything of the leaver's comes back, and nobody else's content moved")
+    void the_account_stays_and_everything_comes_back(String arrangement, Contract contract) {
+        List<String> broken = new ArrayList<>();
+        boolean someRunMarkedAfterRestoration = false;
+        for (long seed = 0; seed < SEEDS; seed++) {
+            ClosureArchitecture world;
+            try {
+                world = runWhereTheAccountStays(arrangement, contract, seed);
+            } catch (RuntimeException aborted) {
+                broken.add(replayWhereTheAccountStays(arrangement, contract, seed) + ": the run threw " + aborted);
+                continue;
+            }
+            List<String> promises = brokenPromisesWhereTheAccountStays(world);
+            if (!promises.isEmpty()) {
+                broken.add(replayWhereTheAccountStays(arrangement, contract, seed) + ": " + String.join("; ", promises));
+            }
+            someRunMarkedAfterRestoration |= markedAfterRestoration(world);
+        }
+        assertEquals(List.of(), broken, "the saga broke its promise in " + broken.size() + " of " + SEEDS + " runs");
+        // a MARK after the RESTORE hides again what a part has just given back. Only the coordinator
+        // brings it back: it answers the confirmation of that mark with the RESTORE once more
+        assertTrue(someRunMarkedAfterRestoration, "no run of " + SEEDS + " brought a part a MARK after its RESTORE:"
+                + " the adversary never tried the one interleaving the repeated RESTORE is for");
+    }
+
     /**
      * Every part's share of the erasure in ONE transaction, opened in memes' database — the code a
      * monolith would let anybody write, and what the saga's three transactions exist to avoid.
@@ -189,6 +222,19 @@ class ClosureUnderEveryArrangementTest {
     static ClosureArchitecture run(String arrangement, Contract contract, long seed) {
         ClosureArchitecture world = new ClosureArchitecture(arrangement(arrangement), contract.order);
         seed(world);
+        world.identityClosesTheAccountOf(LEAVER_EMAIL, LEAVER);
+        world.broker().deliverAll(seed);
+        return world;
+    }
+
+    /**
+     * The same run with an identity that cannot delete the account. A broken promise of
+     * {@link #the_account_stays_and_everything_comes_back} prints the three arguments that repeat it.
+     */
+    static ClosureArchitecture runWhereTheAccountStays(String arrangement, Contract contract, long seed) {
+        ClosureArchitecture world = new ClosureArchitecture(arrangement(arrangement), contract.order);
+        seed(world);
+        world.identityCannotDeleteTheAccount();
         world.identityClosesTheAccountOf(LEAVER_EMAIL, LEAVER);
         world.broker().deliverAll(seed);
         return world;
@@ -285,12 +331,87 @@ class ClosureUnderEveryArrangementTest {
         return broken;
     }
 
+    /** Every promise this run broke where the account stays, in words; empty when it kept them all. */
+    private static List<String> brokenPromisesWhereTheAccountStays(ClosureArchitecture world) {
+        List<String> broken = new ArrayList<>();
+
+        // the leaver's content is back: all of it held visibly, none of it hidden, in every part
+        if (world.memes.activeOf(LEAVER).size() != 2 || !world.memes.pendingOf(LEAVER).isEmpty()) {
+            broken.add("memes holds " + world.memes.activeOf(LEAVER).size() + " visible and "
+                    + world.memes.pendingOf(LEAVER).size() + " hidden memes of the leaver's, not 2 and none");
+        }
+        for (String meme : List.of(LEAVERS_MEME, LEAVERS_OTHER_MEME)) {
+            if (world.memes.find(meme).isEmpty() || world.memes.isMarked(meme)) {
+                broken.add("memes does not show " + NAMES.get(meme));
+            }
+        }
+        if (world.comments.activeOf(LEAVER).size() != 2 || !world.comments.pendingOf(LEAVER).isEmpty()) {
+            broken.add("comments holds " + world.comments.activeOf(LEAVER).size() + " visible and "
+                    + world.comments.pendingOf(LEAVER).size() + " hidden comments of the leaver's, not 2 and none");
+        }
+        for (String comment : List.of(LEAVERS_COMMENT_UNDER_THEIR_MEME, LEAVERS_COMMENT_UNDER_BYSTANDERS)) {
+            if (world.comments.find(comment).isEmpty() || world.comments.isMarked(comment)) {
+                broken.add("comments does not show " + NAMES.get(comment));
+            }
+        }
+        if (world.collections.activeOf(LEAVER).size() != 1 || !world.collections.pendingOf(LEAVER).isEmpty()) {
+            broken.add("collections holds " + world.collections.activeOf(LEAVER).size() + " visible and "
+                    + world.collections.pendingOf(LEAVER).size() + " hidden references of the leaver's, not 1 and none");
+        }
+
+        // the bystander's own content: held, visible and still theirs
+        if (!world.memes.find(BYSTANDERS_MEME).map(meme -> meme.authorId().equals(Optional.of(BYSTANDER))).orElse(false)) {
+            broken.add("the gallery no longer shows " + NAMES.get(BYSTANDERS_MEME) + " as theirs");
+        }
+        if (!world.comments.find(BYSTANDERS_COMMENT).map(comment -> comment.authorId().equals(Optional.of(BYSTANDER))).orElse(false)) {
+            broken.add("the thread no longer shows " + NAMES.get(BYSTANDERS_COMMENT) + " as theirs");
+        }
+        // and their list still points at what the leaver has: nothing was destroyed, so no cascade ran
+        List<ItemRef> list = world.collections.list(BYSTANDER, FAVOURITES);
+        if (!list.containsAll(List.of(meme(BYSTANDERS_MEME), comment(BYSTANDERS_COMMENT), meme(LEAVERS_MEME),
+                comment(LEAVERS_COMMENT_UNDER_BYSTANDERS))) || !world.collections.pendingOf(BYSTANDER).isEmpty()) {
+            broken.add("the bystander's list lost something: " + list);
+        }
+
+        // the coordinator closed the case, one case, and wrote down that the account stays
+        List<String> cases = world.sagas.all().stream()
+                .filter(saga -> LEAVER.value().equals(saga.userId))
+                .map(saga -> saga.state + ", " + saga.fate)
+                .toList();
+        if (!cases.equals(List.of("COMPLETED, " + AccountFate.STAYS))) {
+            broken.add("the coordinator's cases for the leaver are " + cases + ", not one COMPLETED, " + AccountFate.STAYS);
+        }
+
+        // identity heard that everything is hidden, and never that the portal gave up
+        List<String> verdicts = world.verdicts();
+        if (!verdicts.contains(ClosureMessages.PORTAL_CONTENT_PURGED) || verdicts.contains(ClosureMessages.PORTAL_PURGE_FAILED)) {
+            broken.add("identity was told " + verdicts);
+        }
+
+        if (!world.broker().deadLetters().isEmpty()) {
+            broken.add("given up on: " + world.broker().deadLetters().stream().map(Message::payload).toList());
+        }
+        if (!world.failures().isEmpty()) {
+            broken.add("consumers threw: " + world.failures());
+        }
+        return broken;
+    }
+
     /** Whether some part was told to mark the leaver's content after it had been told to erase it. */
     private static boolean markedAfterErasure(ClosureArchitecture world) {
         return Stream.of(MEMES, COMMENTS, COLLECTIONS).anyMatch(part -> {
             List<String> heard = world.typesDeliveredTo(part, CONTENT_COMMANDS);
             int erased = heard.indexOf(ClosureMessages.ERASE_USER_CONTENT);
             return erased >= 0 && heard.subList(erased + 1, heard.size()).contains(ClosureMessages.PURGE_USER_CONTENT);
+        });
+    }
+
+    /** Whether some part was told to mark the leaver's content after it had been told to give it back. */
+    private static boolean markedAfterRestoration(ClosureArchitecture world) {
+        return Stream.of(MEMES, COMMENTS, COLLECTIONS).anyMatch(part -> {
+            List<String> heard = world.typesDeliveredTo(part, CONTENT_COMMANDS);
+            int restored = heard.indexOf(ClosureMessages.RESTORE_USER_CONTENT);
+            return restored >= 0 && heard.subList(restored + 1, heard.size()).contains(ClosureMessages.PURGE_USER_CONTENT);
         });
     }
 
@@ -303,6 +424,10 @@ class ClosureUnderEveryArrangementTest {
 
     private static String replay(String arrangement, Contract contract, long seed) {
         return "run(\"" + arrangement + "\", " + contract + ", " + seed + ")";
+    }
+
+    private static String replayWhereTheAccountStays(String arrangement, Contract contract, long seed) {
+        return "runWhereTheAccountStays(\"" + arrangement + "\", " + contract + ", " + seed + ")";
     }
 
     private static ItemRef meme(String id) {
