@@ -18,10 +18,6 @@ Z tamtej pracy obowiązuje dalej:
 
 ## PUŁAPKI (wpadliśmy, nie wpadaj drugi raz)
 
-- **`grep -r` nie widzi zagnieżdżonych repo** (ugrep + `.gitignore`). Szukaj przez
-  `find . -name "*.java" -print0 | xargs -0 grep`.
-- **`git stash` w `portal/` nie rusza zagnieżdżonych repo** — `microservice-*` to osobne
-  repozytoria. Zmianę trzymaną w trzech repo trzeba stashować w trzech.
 - **Stare raporty surefire kłamią.** Zliczanie `**/target/surefire-reports/*.txt` złapało
   czerwony raport z 28.09 po klasie, która od tego czasu została przemianowana. Przed
   liczeniem: `find . -type d -name surefire-reports -prune -exec rm -rf {} +`.
