@@ -4,15 +4,19 @@ const common = {
   format: ['progress'],
 };
 
+// These break something real on purpose, so they run only through
+// ../e2e-saga-outage.sh (cucumber-js --profile outage): @outage stops and
+// starts real compose containers and takes minutes to watch the saga
+// capitulate; @undeletable-account makes security's database refuse to
+// delete one account.
+const BREAKS_SOMETHING_REAL = '@outage or @undeletable-account';
+
 export default {
   ...common,
-  // @outage stops and starts real compose containers and takes minutes to
-  // watch the saga capitulate — it runs only through ../e2e-saga-outage.sh
-  // (cucumber-js --profile outage)
-  tags: 'not @outage',
+  tags: `not (${BREAKS_SOMETHING_REAL})`,
 };
 
 export const outage = {
   ...common,
-  tags: '@outage',
+  tags: BREAKS_SOMETHING_REAL,
 };

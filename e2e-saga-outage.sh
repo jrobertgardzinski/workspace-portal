@@ -5,6 +5,10 @@
 # arithmetic of its own retry policy — 120s purge timeout + 3 re-commands on 15s sweeps —
 # so one run takes several minutes by design.
 #
+# It also stages the UNDELETABLE ACCOUNT — e2e/features/undeletable-account.feature
+# (@undeletable-account): a trigger in security's database refuses to delete one account, so the
+# saga hides everything, fails at its last step and gives the account back within seconds.
+#
 # The stack must already be up (./infra-up.sh) — this script checks and says so instead of
 # starting a many-minute build behind your back. It also starts user-collections first, in case
 # an interrupted previous run left it stopped.
@@ -31,6 +35,7 @@ echo "== checking every member of the chain is alive"
 down=()
 for probe in "security $SECURITY_URL/health" \
              "memes $MEMES_URL/memes/hot" \
+             "comments $COMMENTS_URL/memes/warmup/comments" \
              "user-collections $COLLECTIONS_URL/health" \
              "offboarding $OFFBOARDING_URL/health" \
              "mailpit $MAILPIT_URL/api/v1/info"; do
@@ -58,9 +63,10 @@ if [ ! -d node_modules ]; then
     npm install --no-audit --no-fund
 fi
 
-echo "== staging the outage and watching the saga give the account back (several minutes)"
+echo "== staging the outage, then the undeletable account, and watching the saga give the account back each time (several minutes)"
 # E2E_OUTAGE_PROFILE=1 is the marker the infrastructure-manipulating steps insist on
-# (steps/participant-outage.steps.mjs): without it they refuse to stop any container
+# (steps/participant-outage.steps.mjs, steps/undeletable-account.steps.mjs): without it they
+# refuse to stop any container or to change any database
 SECURITY_URL="$SECURITY_URL" MEMES_URL="$MEMES_URL" COMMENTS_URL="$COMMENTS_URL" \
     COLLECTIONS_URL="$COLLECTIONS_URL" MAILPIT_URL="$MAILPIT_URL" \
     E2E_OUTAGE_PROFILE=1 \

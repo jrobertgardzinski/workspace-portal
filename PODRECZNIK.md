@@ -1068,8 +1068,10 @@ passes, which is the worst thing a contract test can be"*.
   **żywemu** stackowi. Weryfikuje przez publiczne API: mem zwraca 404, komentarz podpisany
   „deleted account", pusta lista ulubionych, `401` na logowaniu, **mail pożegnalny w Mailpicie**.
 - `e2e-saga-outage.sh` — naprawdę **zatrzymuje kontener** `user-collections` i obserwuje
-  kapitulację po ~172 s. Ten scenariusz da się zainscenizować deterministycznie **tylko dlatego,
-  że kapitulacja jest gwarantowana arytmetyką** (rozdział 10).
+  kapitulację po ok. 8 minutach. Ten scenariusz da się zainscenizować deterministycznie **tylko
+  dlatego, że kapitulacja jest gwarantowana arytmetyką** (rozdział 10). Drugi scenariusz tego
+  skryptu (`@undeletable-account`) zakłada w bazie security trigger, który odmawia usunięcia
+  jednego konta: treść jest już ukryta, konto zostaje, więc treść wraca w kilka sekund.
 
 **A teraz asymetria, którą trzeba znać:**
 
@@ -1078,7 +1080,7 @@ passes, which is the worst thing a contract test can be"*.
 | logika sagi, kształt wiadomości | reaktor Mavena, pakty, Testcontainers | **per PR** |
 | wiring: nazwy topików, `OFFBOARDING_PARTICIPANTS`, compose | **tylko** `e2e-saga.yml` | **nightly** (nocą) |
 | kształt faktu po stronie security | **nic w żadnym CI** — pakt providera jest skipowany, bo CI repo `shared` nie klonuje portalu | dopiero lokalnie albo nightly |
-| ścieżka kompensacji (`@outage`) | **nic automatycznie** — wymaga ręcznego uruchomienia | nigdy |
+| ścieżki kompensacji (`@outage`, `@undeletable-account`) | **tylko** `e2e-saga.yml` | w niedzielę i na żądanie (`outage=true`) |
 | manifesty k8s, usunięcie bajtów obrazków | **nic** | nigdy |
 
 Nagłówek workflow `e2e-saga.yml` mówi, skąd on się wziął, i to jest zdanie do zapamiętania:
