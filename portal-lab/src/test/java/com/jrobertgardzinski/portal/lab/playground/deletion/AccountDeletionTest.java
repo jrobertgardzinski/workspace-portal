@@ -70,7 +70,7 @@ class AccountDeletionTest {
             // a transaction per process: the content is lost
             case MICROSERVICES -> NOTHING;
             // the content was only hidden, and is restored
-            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA, MICROSERVICES_WITH_SAGA -> posted;
+            case MICROSERVICES_WITH_SAGA -> posted;
         }, portal.visibleContentOf(anna));
     }
     // end::failed[]
@@ -93,7 +93,7 @@ class AccountDeletionTest {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES ->
                     assertThrows(InjectedFailure.class, () -> portal.deleteAccount(ANNA));
             // she only asks; the failure comes later, and the saga handles it
-            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA, MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA);
+            case MICROSERVICES_WITH_SAGA -> portal.deleteAccount(ANNA);
         }
     }
     // end::in-vain[]

@@ -13,12 +13,11 @@ Co się stanie, gdy treści już usunięto, a usunięcie konta zawiedzie? To zal
 
 == W skrócie
 
-[cols="2,2,3,3,3,3"]
+[cols="2,2,3,3,3"]
 |===
-| | Monolit | Monolit z osobnymi komentarzami | Monolit z osobnymi kontami i sagą | Mikroserwisy bez sagi | Mikroserwisy z sagą
+| | Monolit | Monolit z osobnymi komentarzami | Mikroserwisy bez sagi | Mikroserwisy z sagą
 
 | *Wszystko działa*
-| nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
@@ -27,7 +26,6 @@ Co się stanie, gdy treści już usunięto, a usunięcie konta zawiedzie? To zal
 | *Usunięcie konta zawodzi*
 | zostaje konto i wszystkie treści
 | zostaje konto, ale *przepadły komentarze*
-| zostaje konto, a ukryte treści wracają
 | zostaje konto, ale *przepadły wszystkie treści*
 | zostaje konto, a ukryte treści wracają
 |===
@@ -81,16 +79,6 @@ include::{test}[tag=in-vain]
 ----
 
 Bez sagi od razu dostaje błąd. Z sagą składa tylko prośbę, a o awarii system dowiaduje się później.
-
-== Monolit z osobnymi kontami i sagą
-
-W zwykłym monolicie konta i treści mają jedną bazę, więc wystarcza jedna transakcja. Konta są jednak
-wspólne dla portalu i drugiego produktu, dlatego mają własną usługę i bazę. Monolitem może być
-reszta portalu: memy, komentarze, zapisane i offboarding.
-
-Jedna transakcja nie obejmie wtedy konta i treści, więc między kontami a monolitem zostaje saga.
-W środku jest prościej niż w mikroserwisach: wszystkie treści ukrywa jedna transakcja monolitu,
-a potem jedna je niszczy albo przywraca.
 
 == Dlaczego orkiestracja
 

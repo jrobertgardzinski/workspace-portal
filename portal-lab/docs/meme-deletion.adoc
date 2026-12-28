@@ -13,12 +13,11 @@ Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
 
 == W skrócie
 
-[cols="2,2,3,3,3,3"]
+[cols="2,2,3,3,3"]
 |===
-| | Monolit | Monolit z osobnymi komentarzami | Monolit z osobnymi kontami i sagą | Mikroserwisy bez sagi | Mikroserwisy z sagą
+| | Monolit | Monolit z osobnymi komentarzami | Mikroserwisy bez sagi | Mikroserwisy z sagą
 
 | *Wszystko działa*
-| nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
 | nic nie zostaje
@@ -27,12 +26,10 @@ Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
 | *Memy zawodzą*
 | zostaje wszystko
 | *przepada komentarz*, a zapisany odnośnik prowadzi donikąd
-| zostaje wszystko
 | zostaje sam mem, *rzeczy Boba przepadły*
 | zostaje wszystko
 
 | *Komentarze zawodzą*
-| zostaje wszystko
 | zostaje wszystko
 | zostaje wszystko
 | zostaje mem i komentarz, *zapisane przepadły*
@@ -41,9 +38,6 @@ Co się stanie, gdy w połowie coś zawiedzie? To zależy od architektury.
 
 Warianty bez sagi istnieją tylko tutaj, żeby pokazać, co się psuje.
 W produkcji usunięcie mema idzie przez zdarzenia.
-
-W monolicie z osobnymi kontami i sagą saga dotyczy tylko usuwania konta. Mema usuwa on tak jak
-zwykły monolit, w jednej transakcji.
 
 == Punkt wyjścia
 
@@ -61,10 +55,9 @@ include::{test}[tag=successful]
 
 Na końcu wszędzie nie zostaje nic. Różni się chwila, w której to następuje.
 
-W monolitach i w mikroserwisach bez sagi wszystko znika, zanim Anna dostanie odpowiedź.
-W mikroserwisach z sagą od razu znika tylko mem.
+Bez sagi wszystko znika, zanim Anna dostanie odpowiedź. Z sagą od razu znika tylko mem.
 Komentarz Boba i jego zapisane znikają dopiero, gdy dotrą do nich zdarzenia. W produkcji dostarcza je Kafka,
-a tutaj `deliverEvents()`. W pozostałych architekturach kolejka jest pusta i ta linijka nic nie robi.
+a tutaj `deliverEvents()`. Tam, gdzie nie ma sagi, kolejka jest pusta i ta linijka nic nie robi.
 
 == Memy zawodzą
 
@@ -75,19 +68,19 @@ Transakcja memów pada tuż przed zatwierdzeniem.
 include::{test}[tag=failed]
 ----
 
-W mikroserwisach bez sagi memy wołają pozostałe serwisy w trakcie swojej transakcji. Tamte zatwierdzają
-własne transakcje wcześniej i nikt ich już nie cofnie: mem wraca, ale bez komentarza Boba.
+Bez sagi memy wołają pozostałe serwisy w trakcie swojej transakcji. Tamte zatwierdzają własne
+transakcje wcześniej i nikt ich już nie cofnie: mem wraca, ale bez komentarza Boba.
 
 Gdy osobno są tylko komentarze, tylko one nie wracają. Mem i zapisane odnośniki leżą w bazie
 monolitu, więc cofają się razem, a odnośnik do komentarza prowadzi donikąd.
 
-W mikroserwisach z sagą zdarzenie wychodzi dopiero po zatwierdzeniu. Skoro zatwierdzenia nie było,
-nikt o niczym nie usłyszał.
+Z sagą zdarzenie wychodzi dopiero po zatwierdzeniu. Skoro zatwierdzenia nie było, nikt o niczym
+nie usłyszał.
 
 == Komentarze zawodzą
 
-Teraz pada transakcja komentarzy. W zwykłym monolicie oraz w monolicie z osobnymi kontami i sagą
-to ta sama transakcja co memów, więc nic nowego się tam nie dzieje: cofa się wszystko.
+Teraz pada transakcja komentarzy. W zwykłym monolicie to ta sama transakcja co memów, więc nic nowego
+się tam nie dzieje: cofa się wszystko.
 
 [source,java,indent=0]
 ----
@@ -100,8 +93,8 @@ cofa wszystko.
 W mikroserwisach bez sagi zapisane zatwierdziły swoje transakcje, zanim komentarze zawiodły.
 Mem i komentarz wracają, ale z listy Boba zniknęły oba.
 
-W mikroserwisach z sagą Anna nie czeka na komentarze. Jej mema już nie ma, zniknął też z listy Boba,
-a do komentarzy zdarzenie przychodzi ponownie.
+Z sagą Anna nie czeka na komentarze. Jej mema już nie ma, zniknął też z listy Boba, a do komentarzy zdarzenie
+przychodzi ponownie.
 
 == Dlaczego choreografia
 
