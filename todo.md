@@ -11,9 +11,9 @@ Na `main` został poligon `portal-lab/.../playground/deletion`.
 Z tamtej pracy obowiązuje dalej:
 
 - **Nieudane usunięcie konta przywraca wszystko** (decyzja właściciela, 2026-10-02). Treść jest
-  ukryta, nie zniszczona, dopóki konto istnieje. **Produkcja łamie tę kolejność**: niszczy treść
-  przed usunięciem konta. Naprawa odłożona przez właściciela 2026-12-12; projekt to
-  `AccountFirstSaga` na branchu.
+  ukryta, nie zniszczona, dopóki konto istnieje. Produkcja trzyma tę kolejność od `59e2125`
+  (na `main` od 2026-12-28): tożsamość mówi, co stało się z kontem, i dopiero wtedy treść jest
+  niszczona albo przywracana.
 - **`collections-usecase` nie ma własnych testów.** Pokrywało go `account-closure-2`.
 
 ## PUŁAPKI (wpadliśmy, nie wpadaj drugi raz)
