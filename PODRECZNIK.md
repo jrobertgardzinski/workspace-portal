@@ -1071,7 +1071,7 @@ passes, which is the worst thing a contract test can be"*.
   kapitulację po ok. 8 minutach. Ten scenariusz da się zainscenizować deterministycznie **tylko
   dlatego, że kapitulacja jest gwarantowana arytmetyką** (rozdział 10). Drugi scenariusz tego
   skryptu (`@undeletable-account`) zakłada w bazie security trigger, który odmawia usunięcia
-  jednego konta: treść jest już ukryta, konto zostaje, więc treść wraca w kilka sekund.
+  jednego konta: treść jest już ukryta, konto zostaje, więc treść wraca bez czekania na kapitulację.
 
 **A teraz asymetria, którą trzeba znać:**
 

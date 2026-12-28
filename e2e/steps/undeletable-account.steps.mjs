@@ -12,8 +12,9 @@ import { fileURLToPath } from 'node:url';
 // tags it out). Only ../e2e-saga-outage.sh stages it, and the After hook below ALWAYS removes
 // the trigger, green run or red.
 //
-// The steps this feature shares with the others live where they were first needed: the Given
-// and the request in account-deletion.steps.mjs, the hand-back in participant-outage.steps.mjs.
+// The steps this feature shares with the others live where they were first needed: the Given,
+// the request and the three disappearances in account-deletion.steps.mjs, the hand-back in
+// participant-outage.steps.mjs.
 // ---------------------------------------------------------------------------------------------
 
 const run = promisify(execFile);
@@ -23,7 +24,7 @@ const WORKSPACE = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 async function inSecuritysDatabase(sql) {
   const { stdout } = await run('docker', ['compose', 'exec', '-T', 'postgres',
     'psql', '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'security', '-c', sql],
-  { cwd: WORKSPACE, timeout: 30_000 });
+  { cwd: WORKSPACE, timeout: 90_000 });   // dropping the trigger waits for a deletion it holds
   return stdout.trim();
 }
 
@@ -44,8 +45,16 @@ function assertOutageRun(stepName) {
 const TRIGGER = 'e2e_refuse_account_deletion';
 
 /**
- * The trigger that refuses to delete ONE account, and the number of accounts it guards. Only the
- * DELETE is refused: unlocking the account is an UPDATE, so security can still keep it.
+ * How long the deletion hangs before it fails. Security tries to delete the account only when
+ * everything is hidden, so the content stays hidden at least this long: the three checks that it
+ * IS hidden take about a second and cannot be overtaken by the restore.
+ */
+const HOLD_SECONDS = 30;
+
+/**
+ * The trigger that holds and then refuses the deletion of ONE account, and the number of accounts
+ * it guards. Only the DELETE is refused: unlocking the account is an UPDATE, so security can still
+ * keep it.
  */
 function refuseToDelete(email) {
   // quoted into SQL below, so only an address this harness made itself (world.provisionAccount)
@@ -53,6 +62,7 @@ function refuseToDelete(email) {
   return `
     CREATE OR REPLACE FUNCTION ${TRIGGER}() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+        PERFORM pg_sleep(${HOLD_SECONDS});
         RAISE EXCEPTION 'e2e: the deletion of this account is refused on purpose';
     END
     $$;
@@ -81,26 +91,27 @@ Given('their account cannot be deleted', async function () {
 });
 
 // ---------------------------------------------------------------------------------------------
-// When — the verdict. ("the user asks for their account to be deleted" is the happy path's step.)
+// When — the verdict. ("the user asks for their account to be deleted" is the happy path's step,
+// and so are the three disappearances after it: up to here this IS the happy path.)
 // ---------------------------------------------------------------------------------------------
 
 /**
  * Watched through the MAILBOX, like the outage's verdict: the apology is committed in the same
  * transaction that unlocks the account, so its arrival IS the verdict.
  *
- * The deadline is what proves the road taken. The mail has a minute to arrive (world.newestMail),
- * while the portal's own capitulation takes about eight minutes and security's safety net twelve.
- * An apology this early can only be security's answer to "everything is hidden": every content
- * service had hidden its part before security tried to delete the account, and could not.
+ * It comes when the hold is over, and has two minutes to arrive. The portal's own capitulation
+ * takes about eight minutes and security's safety net twelve, so an apology this early can only
+ * be security's answer to "everything is hidden".
  */
-When('the portal gives up on deleting the account', { timeout: 120_000 }, async function () {
-  this.apologyMail = await this.newestMail(this.leaver.email,
-    { matching: /could not delete your account/i });
+When('the portal gives up on deleting the account', { timeout: 200_000 }, async function () {
+  this.apologyMail = await this.eventually(
+    () => this.newestMail(this.leaver.email, { matching: /could not delete your account/i }),
+    { timeoutMs: 120_000, everyMs: 5_000 });
 });
 
 // ---------------------------------------------------------------------------------------------
 // Then — everything is back. (The sign-in, the mail and the meme are the outage's steps.) The
-// content was hidden a moment ago, so these wait for the restore to travel the broker.
+// content was seen hidden a moment ago, so these wait for the restore to travel the broker.
 // ---------------------------------------------------------------------------------------------
 
 Then('their comment is back in the thread', async function () {
@@ -126,7 +137,7 @@ Then('their favourite is back on their list', async function () {
 // is gone before any farewell asks for a deletion that has to succeed.
 // ---------------------------------------------------------------------------------------------
 
-After({ tags: '@undeletable-account', timeout: 120_000 }, async function () {
+After({ tags: '@undeletable-account', timeout: 180_000 }, async function () {
   if (this.deletionRefused) {
     await inSecuritysDatabase(ALLOW_DELETING_AGAIN);
     this.deletionRefused = false;

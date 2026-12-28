@@ -6,8 +6,9 @@
 # so one run takes several minutes by design.
 #
 # It also stages the UNDELETABLE ACCOUNT — e2e/features/undeletable-account.feature
-# (@undeletable-account): a trigger in security's database refuses to delete one account, so the
-# saga hides everything, fails at its last step and gives the account back within seconds.
+# (@undeletable-account): a trigger in security's database holds the deletion of one account for
+# half a minute and then refuses it, so the saga hides everything, fails at its last step and
+# gives the account back.
 #
 # The stack must already be up (./infra-up.sh) — this script checks and says so instead of
 # starting a many-minute build behind your back. It also starts user-collections first, in case

@@ -58,7 +58,7 @@ name: Saga e2e (full stack)
 # @undeletable-account (undeletable-account.feature) is the other compensation path, added
 # 2026-12-28: every content service hides its part, then security cannot delete the account and
 # answers that it stays. It changes real infrastructure too (a trigger in security's database), so
-# it rides in the same Sunday run and behind the same `outage` input; it adds seconds.
+# it rides in the same Sunday run and behind the same `outage` input; it adds under a minute.
 
 on:
   schedule:
@@ -166,7 +166,7 @@ jobs:
       # Matching on the cron string is how a workflow with two schedules tells them apart; a
       # weekday nightly leaves this step skipped exactly as before.
       # The same runner then stages the undeletable account: security cannot delete the account
-      # after everything was hidden, and its answer brings the content back within seconds.
+      # after everything was hidden, and its answer brings the content back.
       - name: The saga gives the account back (@outage, @undeletable-account)
         if: ${{ inputs.outage || github.event.schedule == '17 3 * * 0' }}
         run: ./e2e-saga-outage.sh
