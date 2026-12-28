@@ -39,31 +39,49 @@ public class Portal {
 
     public Portal(Architecture architecture) {
         this.architecture = architecture;
-        Process accountsProcess = new Process(); // the monolith's process, when there is a monolith
+        Process monolith = new Process(); // the monolith's process, when there is a monolith
+        Process accountsProcess = processForAccounts(monolith);
         accounts = new Accounts(accountsProcess,
                 leaver -> everyContentService(service -> service.delete(leaver)), publisherIn(accountsProcess));
-        Process memesProcess = processFor(Content.MEME, accountsProcess);
+        Process memesProcess = processFor(Content.MEME, monolith);
         memes = new Memes(memesProcess, publisherIn(memesProcess));
-        Process commentsProcess = processFor(Content.COMMENT, accountsProcess);
+        Process commentsProcess = processFor(Content.COMMENT, monolith);
         comments = new Comments(commentsProcess, publisherIn(commentsProcess));
-        Process savedItemsProcess = processFor(Content.SAVED_ITEM, accountsProcess);
+        Process savedItemsProcess = processFor(Content.SAVED_ITEM, monolith);
         savedItems = new SavedItems(savedItemsProcess, publisherIn(savedItemsProcess));
-        Process offboardingProcess = new Process();
+        Process offboardingProcess = processForOffboarding(monolith);
         offboarding = new Offboarding(offboardingProcess, Set.of(Memes.NAME, Comments.NAME, SavedItems.NAME),
                 publisherIn(offboardingProcess));
         broker.subscribe(Object.class, this::react);
     }
 
+    private Process processForAccounts(Process monolith) {
+        return switch (architecture) {
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS -> monolith;
+            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA, MICROSERVICES, MICROSERVICES_WITH_SAGA -> new Process();
+        };
+    }
+
     private Process processFor(Content content, Process monolith) {
         return switch (architecture) {
-            case MONOLITH -> monolith;
+            case MONOLITH, MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA -> monolith;
             case MONOLITH_WITH_SEPARATE_COMMENTS -> content == Content.COMMENT ? new Process() : monolith;
             case MICROSERVICES, MICROSERVICES_WITH_SAGA -> new Process();
         };
     }
 
+    /** The saga's coordinator is a part of the portal: where the portal is a monolith, it runs inside it. */
+    private Process processForOffboarding(Process monolith) {
+        return switch (architecture) {
+            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA -> monolith;
+            case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES, MICROSERVICES_WITH_SAGA -> new Process();
+        };
+    }
+
     /**
      * How one BC tells the others: by calling them now, or by an event that leaves only after its commit.
+     * Where the accounts are apart and there is a saga, only what they and the monolith say to each other
+     * waits for a commit: inside the monolith a BC calls the others now.
      * What separate comments tell the monolith while it waits for them is their answer, so the monolith
      * acts on it in the transaction it already has open.
      */
@@ -71,7 +89,25 @@ public class Portal {
         return switch (architecture) {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES -> this::react;
             case MICROSERVICES_WITH_SAGA -> new InMemoryOutbox<>(process.database, broker)::append;
+            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA -> {
+                Consumer<Object> afterCommit = new InMemoryOutbox<>(process.database, broker)::append;
+                yield event -> {
+                    if (isBetweenAccountsAndMonolith(event)) {
+                        afterCommit.accept(event);
+                    } else {
+                        react(event);
+                    }
+                };
+            }
         };
+    }
+
+    /**
+     * The saga's messages, except the content services' confirmations:
+     * those go to the coordinator, which is inside the monolith.
+     */
+    private static boolean isBetweenAccountsAndMonolith(Object event) {
+        return event instanceof SagaMessage && !(event instanceof ContentHidden);
     }
 
     private void react(Object event) {
@@ -106,7 +142,7 @@ public class Portal {
     public void deleteAccount(Email email) {
         switch (architecture) {
             case MONOLITH, MONOLITH_WITH_SEPARATE_COMMENTS, MICROSERVICES -> accounts.delete(email);
-            case MICROSERVICES_WITH_SAGA -> accounts.requestDeletion(email);
+            case MONOLITH_WITH_SEPARATE_ACCOUNTS_AND_SAGA, MICROSERVICES_WITH_SAGA -> accounts.requestDeletion(email);
         }
     }
 
