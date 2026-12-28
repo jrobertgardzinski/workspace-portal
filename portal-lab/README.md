@@ -38,5 +38,10 @@ tak samo zainstalować moduły stamtąd.
 
 ## Czego tu nie ma
 
+Poligon psuje jedną rzecz naraz: transakcję, która się nie zatwierdza. Wiadomości dochodzą tu po
+kolei, a powtarza się tylko ta, której obsługa zawiodła. Wiadomości powtórzone i poprzestawiane
+sprawdza [`portal-specs`](../portal-specs) (`ClosureUnderEveryArrangementTest`, `RacesTest`),
+a prawdziwe bazy, Kafkę i pocztę scenariusze w [`e2e`](../e2e).
+
 Wcześniejsze eksperymenty (`account-closure-2`, `specs-2`, macierz projektów z prawami P1–P3 i jej
 plan) są na branchu `failed-experiments-before-architecture-decision`.
