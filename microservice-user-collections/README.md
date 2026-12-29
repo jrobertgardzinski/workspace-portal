@@ -74,9 +74,8 @@ points at.
   machinery comes back. The confirmation sent on `usercollections-events` still carries `reserved`
   — how many references the mark actually took out of the member's lists — and a zero still raises
   `collections_saga_purge_reserved_nothing_total` instead of reading as a successful erasure.
-- **collections-ui** (port 8093) — the favourites UI on its own origin, so the CORS conversation
-  is real: an allowlisted origin gets its echo and a fully-answered preflight, a foreign one gets
-  no CORS headers at all.
+- **portal-ui** — the only browser-side caller; it comes through the gateway, so this service
+  answers no cross-origin requests.
 
 ## Contract
 

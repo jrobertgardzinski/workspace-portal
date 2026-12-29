@@ -29,6 +29,7 @@
         <!-- the portal's own vocabulary, ahead of everything that speaks it: three libraries that
              sat in the shared kernel until 2026-09-28, where nothing but this product used them -->
         <module>portal-libs</module>
+        <module>portal-ui</module>
         <module>microservice-memes</module>
         <module>microservice-comments</module>
         <module>microservice-user-collections</module>

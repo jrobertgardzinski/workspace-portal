@@ -39,7 +39,6 @@
         <module>memes-orchestration</module>
         <module>memes-application</module>
         <module>memes_account-closure</module>
-        <module>memes-ui</module>
         <module>memes-infrastructure</module>
     </modules>
 
@@ -105,11 +104,6 @@
             <dependency>
                 <groupId>com.jrobertgardzinski</groupId>
                 <artifactId>memes_account-closure</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.jrobertgardzinski</groupId>
-                <artifactId>memes-ui</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- foreign artifacts pinned explicitly -->

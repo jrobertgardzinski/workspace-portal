@@ -36,7 +36,7 @@ spec:
             # exist in the cluster. Without this, the 2026-07-28 open-redirect fix would refuse
             # every real sign-in in k3s while passing every test on a laptop.
             - name: IDP_REDIRECT_URIS
-              value: http://security.portal.localhost:9080/oauth/callback
+              value: http://portal.localhost:9080/api/oauth/callback
             - name: IDP_CLIENT_ID
               value: demo-client
             - name: IDP_CLIENT_SECRET

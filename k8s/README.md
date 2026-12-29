@@ -33,7 +33,7 @@ k3d cluster create portal-dev --port 9080:80@loadbalancer
 k3d image import -c portal-dev \
   security-security:latest security-email:latest security-idp:latest \
   security-memes:latest security-comments:latest \
-  security-user-collections:latest security-collections-ui:latest \
+  security-user-collections:latest security-portal-ui:latest \
   security-offboarding:latest security-image-encoder:latest \
   postgres:18-alpine bitnamilegacy/minio:2025.7.23-debian-12-r5 \
   apache/kafka:4.3.1 axllent/mailpit:latest
@@ -51,17 +51,20 @@ has no `depends_on`; the probes gate traffic and the restarts converge.
 
 ## Who answers where
 
-Ingress (Traefik, k3s' default class) routes by host name; `*.localhost`
-resolves to 127.0.0.1 in browsers and on systemd-resolved machines:
+One address: **http://portal.localhost:9080** (Ingress on Traefik, k3s' default
+class; `*.localhost` resolves to 127.0.0.1 in browsers and on systemd-resolved
+machines). It leads to `portal-ui`, which serves the page and routes `/api`:
 
-| URL (host port 9080)                        | Service          | compose port |
-|---------------------------------------------|------------------|--------------|
-| http://memes.portal.localhost:9080          | memes (gallery)  | 8083 |
-| http://comments.portal.localhost:9080       | comments         | 8085 |
-| http://collections.portal.localhost:9080    | collections-ui   | 8093 |
-| http://security.portal.localhost:9080       | security         | 8080 |
+| Path                                  | Service          |
+|---------------------------------------|------------------|
+| `/`                                   | the page itself  |
+| `/api/memes`, `/api/admin/purge-policy` | memes          |
+| `/api/memes/{id}/comments`            | comments         |
+| `/api/collections`                    | user-collections |
+| sign-in, account, sessions, oauth     | security         |
 
-Everything else is cluster-internal on its compose port (image-encoder 8087,
+Everything else is cluster-internal on its compose port (memes 8083, comments
+8085, security 8080, image-encoder 8087,
 user-collections 8092, offboarding 8094, MinIO 9000, Kafka 9092, Mailpit
 8025/1025, each Postgres 5432). Peek at internals with a port-forward, e.g.:
 
@@ -80,33 +83,19 @@ with the same plaintext defaults compose uses: `secret` (all Postgres),
 client). Acceptable for a throwaway local cluster only — a hosted overlay
 (HOSTING-K3S.md) must bring SealedSecrets/ExternalSecrets instead of literals.
 
-## Two things the browser decides, and neither is baked into an image
+## What the single address settles
 
-Both were found on 2026-07-29, and both fail the same way: the page loads, every
-probe stays green, and nobody can sign in.
-
-- **Where the browser calls** — memes-ui reads `import.meta.env.VITE_*`, which
-  Vite substitutes at BUILD time, so the jar (and the image carrying it) had
-  compose's `localhost:8080` in it permanently. `microservice-memes` now serves
-  `/ui-config.js` (`UiConfigController`), a classic script `index.html` loads
-  before the module bundle, and `base/memes.yaml` sets `MEMES_UI_*` to the
-  ingress host names. Unset, it answers with compose's addresses, so nothing
-  about a compose run changes.
-- **Where each service accepts a call FROM** — CORS is judged on the Origin the
-  browser reports, and there are THREE surfaces, not one. `SECURITY_CORS_ORIGINS`
-  (`base/security.yaml`), `UI_ORIGIN` (`base/comments.yaml`, for the thread under
-  a meme) and `COLLECTIONS_ALLOWED_ORIGINS` (`base/user-collections.yaml`, for the
-  gallery's star button as well as the favourites UI). All three defaulted to
-  compose's localhost ports and none were set here, so sign-in, comments and
-  favourites would each have died the same silent death. security additionally
-  needs `allow-credentials: true`, now explicit, because Micronaut 5 flipped that
-  default and every sign-in travels with `credentials: 'include'`.
-
-**These must agree, pairwise.** One side names where the browser calls, the
-other names where that call is accepted from; a mismatch is invisible until a
-real browser tries it. `CorsPreflightTest` (security), `CorsOriginsTest`
-(comments) and `UiConfigTest` (memes) guard the halves in seconds; the browser
-e2e is what proves them together.
+- **No addresses in the page.** It calls `/api` on whatever host served it, so one
+  image runs in compose, here and on a hosted domain.
+- **No CORS for the portal.** The page and the backend share an origin, and the
+  gateway drops the `Origin` header, so no service needs to be told the host name.
+  (security keeps its CORS list for the F1 game.)
+- **Who is calling.** Behind Traefik and the gateway every visitor would reach
+  security from one address. `SECURITY_TRUSTED_PROXIES` (`base/security.yaml`) names
+  the pod network, so the real client is read from `X-Forwarded-For`. A cluster with
+  another pod CIDR has to change it.
+- **The sign-in cookie of a social login** is scoped to `/api/oauth`
+  (`SECURITY_OAUTH_COOKIE_PATH`), the path the browser sees.
 
 ## Probes — readiness and liveness are different questions
 
@@ -171,9 +160,6 @@ e2e is what proves them together.
   (see `base/security.yaml`).
 - **Browser-side social login** — the stub IdP runs (server-side token/userinfo
   calls work) but its `/authorize` form has no Ingress in this scope.
-- *(closed 2026-07-29 — collections-ui used to bake its API base URLs at Vite
-  build time; ui-config.sh now writes them at container start, like memes-ui's
-  /ui-config.js.)*
 - **Resources**: modest requests (~2.9 GiB total) and memory limits
   (~7.3 GiB total — memes alone carries 1.5 GiB for its 3-decode burst
   budget) per HOSTING-K3S.md's small-node budget; CPU limits are omitted on

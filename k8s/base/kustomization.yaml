@@ -27,7 +27,7 @@ resources:
   - comments.yaml
   - collections-postgres.yaml
   - user-collections.yaml
-  - collections-ui.yaml
+  - portal-ui.yaml
   - offboarding-postgres.yaml
   - offboarding.yaml
   - ingress.yaml

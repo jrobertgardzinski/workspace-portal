@@ -31,8 +31,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
 import java.util.Optional;
@@ -211,16 +209,5 @@ class CommentsConfig {
     @Bean
     ErasureBacklogService erasureBacklogService(OrchestrationRunner runner, WatchErasureBacklog watchErasureBacklog) {
         return new ErasureBacklogService(runner, watchErasureBacklog);
-    }
-
-    @Bean
-    WebMvcConfigurer corsForTheGalleryUi(@Value("${comments.ui-origin:http://localhost:8083}") String uiOrigin) {
-        return new WebMvcConfigurer() {
-            @Override
-            public void addCorsMappings(CorsRegistry registry) {
-                registry.addMapping("/memes/**").allowedOrigins(uiOrigin)
-                        .allowedMethods("GET", "POST", "PUT", "DELETE");
-            }
-        };
     }
 }

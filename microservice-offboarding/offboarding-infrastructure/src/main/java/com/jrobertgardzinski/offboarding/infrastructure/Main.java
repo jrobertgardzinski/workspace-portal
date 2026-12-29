@@ -32,8 +32,8 @@ import java.util.Set;
  * Boots the portal's offboarding orchestrator: the participants come from CONFIGURATION
  * ({@code OFFBOARDING_PARTICIPANTS}, {@code name=confirmation-topic} pairs), never from code —
  * the whole point of extracting this saga out of microservice-security. Port comes from
- * {@code OFFBOARDING_PORT} (default 8094 — next free after collections-ui's 8093); HTTP serves
- * only {@code /health}, {@code /alive} and {@code /metrics}, the saga itself lives on Kafka.
+ * {@code OFFBOARDING_PORT} (default 8094); HTTP serves only {@code /health}, {@code /alive} and
+ * {@code /metrics}, the saga itself lives on Kafka.
  *
  * <p>Saga state is Postgres when {@code DB_URL} is set, else in-memory H2. Without
  * {@code KAFKA_BOOTSTRAP_SERVERS} the loop simply never runs (dev, tests) — and then the probes

@@ -25,8 +25,9 @@ set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 docker compose up --build -d "$@"
 echo
+echo "PORTAL    -> http://localhost:8000"
 echo "security  -> http://localhost:8080    email -> http://localhost:8082"
 echo "memes     -> http://localhost:8083    mail inbox (Mailpit) -> http://localhost:8025"
 [ "${COMPOSE_PROFILES:-}" = observability ] && echo "grafana   -> http://localhost:3000    prometheus -> http://localhost:9090" \
     || echo "(no observability — add --observability for Grafana/Prometheus/Tempo and tracing)"
-echo "Smoke test (needs the formula world too): ../shared/infra-smoke.sh"
+echo "Smoke test: ../shared/infra-smoke.sh"

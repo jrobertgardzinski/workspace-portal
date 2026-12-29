@@ -94,9 +94,6 @@ and Quarkus (`microservice-email`, BCE).
   this service, `memes_<x>` is its part in the process named after the shared library `<x>`
   (here `account-closure`), and `comments_account-closure` would be the other end of the same
   conversation.
-- **memes-ui** — the gallery UI: React + TypeScript + Material UI, built by Vite through
-  frontend-maven-plugin (own pinned Node) and packed as `META-INF/resources`, so the service jar
-  serves it at `/`. UI development: `cd memes-ui && npm run dev` (proxies `/memes` to :8083).
 - **memes-infrastructure** — the Spring Boot app, and the only module a framework may reach
   (the Enforcer rule `framework-stays-in-infrastructure` fails the build otherwise): the runner on
   Spring's transaction manager (`SpringTransactions`, every run timed as `orchestration.runs`),
@@ -163,8 +160,6 @@ read alike.
 ## Contract
 
 ```
-GET  /                          the gallery UI (React, served from the jar)
-
 # public reads
 GET  /memes[?tag=...][&page=0&size=50]
                                 -> 200 [ { "id", "nsfw" }, ... ]  (newest first)

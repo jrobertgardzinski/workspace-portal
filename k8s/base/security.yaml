@@ -2,8 +2,8 @@
 # through (Micronaut, hexagonal). Env mirrors docker-compose.identity.yml with
 # k8s deltas:
 #  - DB_HOST is security-postgres (compose calls the container just `postgres`);
-#  - VERIFY_LINK_BASE points at the memes Ingress host, so the link in the mail
-#    opens the gallery served by THIS cluster;
+#  - VERIFY_LINK_BASE points at the portal's Ingress host, so the link in the mail
+#    opens the page served by THIS cluster;
 #  - NO JAVA_TOOL_OPTIONS: no OTel javaagent in this scope (no Tempo here);
 #  - SECURITY_SMS_URL is omitted on purpose: register/verify/authenticate and
 #    the deletion saga never touch the SMS channel — it only carries MFA-SMS
@@ -59,9 +59,9 @@ spec:
                   name: portal-db
                   key: POSTGRES_PASSWORD
             - name: VERIFY_LINK_BASE
-              value: http://memes.portal.localhost:9080/?verify=
+              value: http://portal.localhost:9080/?verify=
             - name: RESET_LINK_BASE
-              value: http://security.portal.localhost:9080/reset-password?token=
+              value: http://portal.localhost:9080/api/reset-password?token=
             - name: SECURITY_REGISTRATION_MAX_PER_WINDOW
               value: "100"
             # social login against the in-cluster stub IdP; token/userinfo are
@@ -80,17 +80,18 @@ spec:
                   name: idp-client
                   key: IDP_CLIENT_SECRET
             - name: SECURITY_OAUTH_PROVIDERS_GOOGLE_REDIRECT_URI
-              value: http://security.portal.localhost:9080/oauth/callback
+              value: http://portal.localhost:9080/api/oauth/callback
+            # the browser meets the callback under the gateway's prefix, and a cookie's path is
+            # matched against what the browser sees
+            - name: SECURITY_OAUTH_COOKIE_PATH
+              value: /api/oauth
             - name: SECURITY_OAUTH_ALLOWED_RETURN_PREFIXES
-              value: http://memes.portal.localhost:9080/
-            # The origins a BROWSER reports when it calls this service. The shipped defaults are
-            # compose's localhost ports, which are meaningless here: in the cluster the same UIs are
-            # served from ingress host names, and CORS is judged on the origin, not on where the
-            # request lands. Every sign-in travels with credentials: 'include' (HttpOnly refresh
-            # cookie), so a missing entry does not degrade anything - it blocks sign-in outright,
-            # client-side, with nothing logged on this side. See CorsPreflightTest.
-            - name: SECURITY_CORS_ORIGINS
-              value: http://memes.portal.localhost:9080,http://comments.portal.localhost:9080,http://collections.portal.localhost:9080,http://security.portal.localhost:9080
+              value: http://portal.localhost:9080/
+            # Whose X-Forwarded-For to believe: the pod network (k3s' default), where Traefik and
+            # portal-ui live. Without it every visitor shares one address, and one visitor's failed
+            # sign-ins would lock everybody out.
+            - name: SECURITY_TRUSTED_PROXIES
+              value: 10.42.0.0/16
           # The groups, not the aggregate — the split the rest of this estate already made
           # (offboarding and user-collections separated /alive from /health for the same reason,
           # and the README says so of the Helidons).

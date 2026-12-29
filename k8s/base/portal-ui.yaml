@@ -1,0 +1,56 @@
+# portal-ui — the page and the gateway: everything a browser asks for comes in here
+# (portal-ui/gateway.conf.template). The *_UPSTREAM defaults in its image are the service names of
+# this cluster, so nothing is set.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal-ui
+  labels:
+    app: portal-ui
+    app.kubernetes.io/part-of: portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: portal-ui
+  template:
+    metadata:
+      labels:
+        app: portal-ui
+    spec:
+      containers:
+        - name: portal-ui
+          image: security-portal-ui:latest
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal-ui
+spec:
+  selector:
+    app: portal-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

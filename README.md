@@ -1,12 +1,26 @@
 # workspace-portal
 
 The **PORTAL product**: meme gallery (`microservice-memes`), comments
-(`microservice-comments`), the user's saved refs (`microservice-user-collections`
-+ its own-origin UI), the account-deletion process manager
+(`microservice-comments`), the user's saved refs (`microservice-user-collections`),
+the page and its gateway (`portal-ui`), the account-deletion process manager
 (`microservice-offboarding`) and the PNG→WebP encoder (`microservice-image`,
 Python). Each sub-directory is a project of its own and, until
 2026-11-06, was an independent git repository; all of them live in this one now, with
 their history, next to the aggregator `pom.xml`, the compose file and the up/down scripts.
+
+## One address
+
+A browser knows one address: **http://localhost:8000** — the page at `/`, the backend under `/api`.
+Both come from `portal-ui`: a React app and an nginx that decides which service answers for which
+path (`portal-ui/gateway.conf.template`). The page never learns how many services there are, so
+nothing in it changes when the architecture does, and no service has to know the page's address.
+
+```bash
+cd portal-ui
+npm run dev                         # the page with hot reload, against the running stack's /api
+./run-e2e.sh                        # the browser scenarios; starts the stack if it is not up
+TAGS='not @microservices' ./run-e2e.sh   # ...without the ones that stop a single service
+```
 
 ## Two protocols the portal owns
 
@@ -35,9 +49,9 @@ and the included `docker-compose.identity.yml`.
 ```bash
 ./infra-up.sh          # shared kernel install + portal jars + the SYSTEM up (identity + portal)
 ./infra-up.sh --observability   # ...plus Prometheus/Grafana/Loki/Tempo and the OTel agent in every JVM
-./memes-up.sh          # just the memes world (gallery + comments + identity); --observability works here too
+./memes-up.sh          # just the memes world (page + memes + comments + identity); --observability works here too
 ./infra-down.sh        # stop; -v drops the volumes
-../shared/infra-smoke.sh   # full-stack proof over the whole stack
+../shared/infra-smoke.sh   # end-to-end proof over the running stack; --observability checks Grafana too
 ```
 
 Contexts: the system is the default; observability is a compose profile (`--observability` on the

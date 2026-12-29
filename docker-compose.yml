@@ -1,19 +1,19 @@
-# The PORTAL product: meme gallery (:8083), comments (:8085), the user's saved refs
-# (user-collections :8092 + its UI on an own origin :8093) and the account-deletion process
-# manager (offboarding :8094) — running on the shared identity stack (security, email chain,
+# The PORTAL product, one address: http://localhost:8000 (portal-ui: the UI at /, the backend under
+# /api). Behind it memes (:8083), comments (:8085), the user's saved refs (user-collections :8092)
+# and the account-deletion process manager (offboarding :8094) — running on the shared identity stack (security, email chain,
 # stub IdP, Kafka), which is defined ONCE in ../shared/docker-compose.identity.yml and
 # included here. Jars are built on the host first — use ./infra-up.sh, then
-# ../shared/infra-smoke.sh to prove the flows end to end (it needs the formula world too).
+# ../shared/infra-smoke.sh to prove the flows end to end.
 #
 # The project name stays "security" (pinned in the included identity file and here): all
 # product composes share ONE compose project, so dev volumes predate the workspace split
 # and portal + formula up together reuse a single identity stack.
 #
 # Ports on the host:
-#   8083  microservice-memes     (gallery UI at /; uploads/votes need signing in)
+#   8000  portal-ui              (the UI and the gateway: the only address a browser needs)
+#   8083  microservice-memes     (the gallery's API; uploads/votes need signing in)
 #   8085  microservice-comments  (comment threads + comment votes)
 #   8092  microservice-user-collections (Helidon SE; a user's saved refs; saga participant)
-#   8093  collections-ui         (the favourites UI on its own origin — CORS on display)
 #   8094  microservice-offboarding (the account-deletion saga's process manager)
 #   ----  image-encoder          (internal: PNG->WebP for memes; Python + Pillow)
 #   plus the identity stack's ports — see ../shared/docker-compose.identity.yml
@@ -41,6 +41,28 @@ x-otel-agent: &otel-agent
   OTEL_LOGS_EXPORTER: none       # logs already flow through Promtail -> Loki
 
 services:
+  # The portal's one public door. No depends_on: the page is served whatever is down behind it.
+  portal-ui:
+    build:
+      context: portal-ui
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # see memes
+    environment:
+      # swappable services -> via the host (see memes)
+      SECURITY_UPSTREAM: host.docker.internal:8080
+      MEMES_UPSTREAM: host.docker.internal:8083
+      COMMENTS_UPSTREAM: host.docker.internal:8085
+      COLLECTIONS_UPSTREAM: host.docker.internal:8092
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
   memes:
     build:
       context: microservice-memes
@@ -55,7 +77,7 @@ services:
       # every service refuses to start without a DECLARED deployment profile (ProfileGuard on the
       # java -jar path): this stack is the dev one, and it says so instead of relying on defaults
       SPRING_PROFILES_ACTIVE: dev
-      # writes require a bearer token that security confirms; reads (and the UI at :8083) are public.
+      # writes require a bearer token that security confirms; reads are public.
       # host.docker.internal, not the compose name: security is a SWAPPABLE service (dev-swap.sh),
       # and through the published port the same address reaches it in Docker AND in the IDE
       SECURITY_URL: http://host.docker.internal:8080
@@ -296,21 +318,6 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-
-  # the favourites UI on its OWN origin (react-native-web built by Vite, served by nginx) — the
-  # browser then calls security and user-collections cross-origin, exercising their CORS edges
-  collections-ui:
-    build:
-      context: microservice-user-collections/collections-ui
-    restart: unless-stopped
-    ports:
-      - "8093:80"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-      start_period: 3s
 
   collections-postgres:
     image: postgres:18-alpine

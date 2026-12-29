@@ -150,9 +150,19 @@ updates:
       - dependency-name: "org.springframework.boot:*"
         update-types: ["version-update:semver-major"]
 
-  # the gallery UI's dependency tree
+  # portal-ui: the page's dependency tree, and nginx in its Dockerfile
+  - package-ecosystem: docker
+    directory: "/portal-ui"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 10
+    labels: ["dependencies"]
+
   - package-ecosystem: npm
-    directory: "/microservice-memes/memes-ui"
+    directory: "/portal-ui"
     schedule:
       interval: weekly
       day: monday

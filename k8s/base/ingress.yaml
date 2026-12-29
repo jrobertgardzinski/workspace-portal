@@ -1,11 +1,8 @@
-# One Ingress, host-per-service, on k3s' bundled Traefik (the default class).
-# Only the four public faces get a route: the gallery, the comment API, the
-# favourites UI and security (the token issuer the UIs and curl talk to).
-# image-encoder, Kafka, MinIO, Mailpit and every Postgres stay internal.
+# One host, one backend: portal-ui, which serves the page and routes /api to the services. No
+# service has a route of its own, so everything it does not name stays internal.
 #
-# *.localhost names resolve to 127.0.0.1 in browsers and on systemd-resolved
-# hosts; with the k3d loadbalancer mapping 9080:80 the portal answers at e.g.
-#   http://memes.portal.localhost:9080/
+# *.localhost resolves to 127.0.0.1 in browsers; with the k3d loadbalancer mapping 9080:80 the
+# portal answers at http://portal.localhost:9080/
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -15,58 +12,13 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: memes.portal.localhost
+    - host: portal.localhost
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: memes
-                port:
-                  name: http
-    - host: comments.portal.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: comments
-                port:
-                  name: http
-    - host: collections.portal.localhost
-      http:
-        paths:
-          # BEFORE the catch-all, and this rule is the whole reason favourites work at all. Two
-          # different things answer on this host: the favourites API and the bundle that draws it.
-          # Without this rule the host resolved only to the static nginx, so every browser call to
-          # /collections/... — from the gallery's star button as well as from this UI — landed on
-          # the SPA fallback: a 200 text/html for GET, a 405 for PUT/DELETE, no CORS headers, and
-          # nothing whatsoever in user-collections' log, because no request ever reached it.
-          # COLLECTIONS_ALLOWED_ORIGINS in user-collections.yaml was configured for exactly these
-          # callers and was dead configuration until this rule existed.
-          - path: /collections
-            pathType: Prefix
-            backend:
-              service:
-                name: user-collections
-                port:
-                  name: http
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: collections-ui
-                port:
-                  name: http
-    - host: security.portal.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: security
+                name: portal-ui
                 port:
                   name: http

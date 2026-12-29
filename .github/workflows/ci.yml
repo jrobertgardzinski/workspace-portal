@@ -120,8 +120,8 @@ jobs:
         run: python -m unittest test_server.py -v
         working-directory: microservice-image
 
-  # The gallery driven through a real browser (cucumber-js + Playwright): the memes-ui harness
-  # boots the REAL compose stack (run-e2e.sh -> ../../infra-up.sh) and drives the gallery in it.
+  # The gallery driven through a real browser (cucumber-js + Playwright): the portal-ui harness
+  # boots the REAL compose stack (run-e2e.sh -> ../infra-up.sh) and drives the gallery in it.
   # Its assertions stop at the browser's edge, though — for the account-deletion SAGA (the
   # confirmations, the outcome, the farewell mail) see the sibling workflow e2e-saga.yml, which is
   # nightly and manual rather than per-PR, and says in its own header why.
@@ -165,7 +165,7 @@ jobs:
         run: ./mvnw -B -q --no-transfer-progress install -DskipTests
         working-directory: shared
       - name: Build the portal jars (deps closure, no tests)
-        run: ./mvnw -B -q --no-transfer-progress -pl microservice-memes/memes-infrastructure,microservice-comments/comments-infrastructure,microservice-user-collections/collections-infrastructure -am package -DskipTests
+        run: ./mvnw -B -q --no-transfer-progress -pl portal-ui,microservice-memes/memes-infrastructure,microservice-comments/comments-infrastructure,microservice-user-collections/collections-infrastructure -am package -DskipTests
         working-directory: portal
 
       - name: Set up Node 22
@@ -173,21 +173,21 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: portal/microservice-memes/memes-ui/package-lock.json
+          cache-dependency-path: portal/portal-ui/package-lock.json
       - name: Install gallery UI dependencies
         run: npm ci
-        working-directory: portal/microservice-memes/memes-ui
+        working-directory: portal/portal-ui
       - name: Install the Playwright browser
         run: npx playwright install --with-deps chromium
-        working-directory: portal/microservice-memes/memes-ui
-      - name: Drive the gallery through the browser (memes-ui)
+        working-directory: portal/portal-ui
+      - name: Drive the gallery through the browser (portal-ui)
         # KEEP_STACK, and it is the whole point: run-e2e.sh installs a trap that takes the compose
         # stack DOWN when it exits, failure included. So the collection step below used to arrive
         # after every container was already removed and uploaded a 148-byte artefact - which is
         # exactly the emptiness the comment here used to claim had been fixed. Leaving the stack up
         # is what makes a failed run diagnosable; the teardown moves to its own always() step.
         run: KEEP_STACK=1 ./run-e2e.sh
-        working-directory: portal/microservice-memes/memes-ui
+        working-directory: portal/portal-ui
       - name: Collect the stack's logs on failure
         if: failure()
         run: |

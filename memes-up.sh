@@ -1,5 +1,5 @@
 #!/bin/bash
-# The MEMES world, end to end: gallery (:8083) + comments (:8085) with sign-in (security :8080),
+# The MEMES world, end to end: the portal's page (:8000), memes (:8083) + comments (:8085) with sign-in (security :8080),
 # verification mail (email -> Mailpit :8025), social login (stub IdP :8091), object storage
 # (MinIO) and the observability pair (Grafana :3000 / Prometheus :9090). Databases, Kafka and
 # the image encoder ride in via depends_on; the identity services come from
@@ -35,18 +35,19 @@ set -- "${ARGS[@]+"${ARGS[@]}"}"
 # 2026-09-24 renamed a great deal, so this matters more now than it did when it was written.
 (cd ../shared && ./mvnw -q -pl microservice-security/security-infrastructure,microservice-email,voting -am clean install -DskipTests)
 ./mvnw -q -f portal-libs/pom.xml clean install -DskipTests
-./mvnw -q -pl microservice-memes/memes-infrastructure,microservice-comments/comments-infrastructure -am clean package -DskipTests
+./mvnw -q -pl portal-ui,microservice-memes/memes-infrastructure,microservice-comments/comments-infrastructure -am clean package -DskipTests
 
 OBS=()
 [ "${COMPOSE_PROFILES:-}" = observability ] && OBS=(prometheus grafana cadvisor node-exporter)
 docker compose up --build -d \
-    security email memes comments idp adminer \
+    portal-ui security email memes comments idp adminer \
     "${OBS[@]+"${OBS[@]}"}" "$@"
 
 echo
+echo "PORTAL    -> http://localhost:8000    (favourites need user-collections: ./infra-up.sh)"
 echo "memes     -> http://localhost:8083    comments -> http://localhost:8085"
 echo "security  -> http://localhost:8080    mail inbox (Mailpit) -> http://localhost:8025"
 echo "adminer   -> http://localhost:8088    (SQL console on the security database: postgres / secret / security)"
 [ "${COMPOSE_PROFILES:-}" = observability ] && echo "grafana   -> http://localhost:3000    prometheus -> http://localhost:9090" \
     || echo "(no observability — add --observability for Grafana/Prometheus/Tempo and tracing)"
-echo "Full-stack smoke (needs the formula world too): ../shared/infra-smoke.sh"
+echo "Full-stack smoke (needs ./infra-up.sh): ../shared/infra-smoke.sh"

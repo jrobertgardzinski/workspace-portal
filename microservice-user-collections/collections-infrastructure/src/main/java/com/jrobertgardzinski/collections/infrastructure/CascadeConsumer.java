@@ -43,7 +43,7 @@ import java.util.Properties;
  * broker for honesty and drives {@code /health} and {@code /alive}. This one is a CHOREOGRAPHY:
  * nobody waits for it, nothing confirms, nothing compensates, and the worst outcome of total
  * failure is a row pointing at a meme that no longer exists — which the UI already renders as
- * exactly that (see collections-ui) instead of pretending it is live.
+ * exactly that instead of pretending it is live.
  *
  * <p>Folding the cascade into the saga loop would have cost both of them:
  * <ul>

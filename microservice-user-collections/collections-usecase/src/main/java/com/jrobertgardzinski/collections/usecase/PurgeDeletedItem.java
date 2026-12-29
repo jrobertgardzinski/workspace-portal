@@ -14,7 +14,7 @@ import java.util.List;
  * carried out after the saga gave up (see {@code PurgeCommandsConsumer.RETRY_BUDGET}). This
  * one serves a CHOREOGRAPHY: nobody is waiting, nobody confirms, nothing compensates. If it never
  * runs, the worst that survives is a row pointing at something that no longer exists — a dead
- * reference the UI is built to render honestly (see collections-ui) rather than an inconsistency
+ * reference the UI is built to render honestly rather than an inconsistency
  * anyone can be harmed by.
  *
  * <p>Idempotent per ADR 0006, and trivially so: the second execution matches no rows and returns

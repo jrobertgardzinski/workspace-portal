@@ -1,0 +1,73 @@
+# The portal's gateway: the UI at /, the backend under /api (the prefix is dropped on the way).
+# Which part answers for which path is decided here and nowhere else; the browser never learns it.
+
+# The path as the client spelt it, without /api: an address like a%2Bb@example.com must arrive intact.
+map $request_uri $backend_uri {
+    ~^/api(?<path_and_query>/.*)$  $path_and_query;
+}
+
+# Named groups, resolved once at start through the system's resolver (/etc/hosts included).
+# max_fails=0: a part that comes back is served again at once, not after a penalty.
+upstream security    { server ${SECURITY_UPSTREAM} max_fails=0; }
+upstream memes       { server ${MEMES_UPSTREAM} max_fails=0; }
+upstream comments    { server ${COMMENTS_UPSTREAM} max_fails=0; }
+upstream collections { server ${COLLECTIONS_UPSTREAM} max_fails=0; }
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+
+    # above the 10 MB the memes accept, so that an oversized upload is refused by them, in their words
+    client_max_body_size 12m;
+
+    # a part that is gone should cost the page a moment, not a minute
+    proxy_connect_timeout 3s;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    # security counts failed sign-ins per address; it believes this header only from a trusted proxy
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    # The page and the backend share an origin, so nothing behind here is ever asked across origins.
+    # Without the header no part needs to know the portal's address.
+    proxy_set_header Origin "";
+
+    # The location is chosen by the normalised path and the backend gets the raw one, so the two must
+    # not be able to disagree. "..;" is on the list because Tomcat reads it as "..".
+    if ($request_uri ~* "(/|%2f)(\.|%2e)+(/|%2f|;|%3b|\?|$)") {
+        return 400;
+    }
+
+    # before the memes, whose path it extends
+    location ~ ^/api/memes/[^/]+/comments(/|$) {
+        proxy_pass http://comments$backend_uri;
+    }
+
+    location ~ ^/api/(memes|admin/purge-policy)(/|$) {
+        proxy_pass http://memes$backend_uri;
+    }
+
+    location ~ ^/api/collections(/|$) {
+        proxy_pass http://collections$backend_uri;
+    }
+
+    location ~ ^/api/(register|verify-email|reset-password|authenticate|oauth|refresh|logout|me|account|confirm-email-change|sessions)(/|$) {
+        proxy_pass http://security$backend_uri;
+    }
+
+    # a list, not a catch-all: metrics, health and service-to-service endpoints stay inside
+    location /api {
+        return 404;
+    }
+
+    location /assets/ {
+        root /usr/share/nginx/html;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    location / {
+        root /usr/share/nginx/html;
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}
