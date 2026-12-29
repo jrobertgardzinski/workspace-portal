@@ -30,6 +30,12 @@ if [ "${#expected[@]}" -eq 0 ]; then
     exit 1
 fi
 
+# Services with a healthcheck. In the first moments of every (re)start docker reports them as running
+# with an EMPTY health, exactly like a service that has none — so a container in a crash loop could
+# be caught in that moment and counted as up.
+mapfile -t probed < <(docker compose config --format json \
+    | python3 -c 'import json,sys; [print(n) for n,s in json.load(sys.stdin)["services"].items() if (s.get("healthcheck") or {}).get("test") and not s["healthcheck"].get("disable")]')
+
 # A service with no healthcheck of its own (grafana, loki, tempo, promtail, prometheus, cadvisor,
 # node-exporter) reports an EMPTY health field. For those "running" is the whole truth docker has,
 # and demanding "healthy" would wait out the timeout on a perfectly good stack.
@@ -52,6 +58,9 @@ not_ready() {
         IFS='|' read -r _ state health exit_code <<<"$(grep -m1 -- "^$svc|" <<<"$snapshot" || true)"
         if [ "$state" = "exited" ] && [ "$exit_code" = "0" ]; then
             continue          # a one-shot that finished its work
+        fi
+        if [ -z "$health" ] && [[ " ${probed[*]} " == *" $svc "* ]]; then
+            health=starting
         fi
         if [ "$state" != "running" ] || { [ -n "$health" ] && [ "$health" != "healthy" ]; }; then
             printf '%s\n' "$svc"
